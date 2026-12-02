@@ -34,8 +34,10 @@ We provide extended results, annotation policies and protocol details are in the
 ## Quick start
 
 1. Set up the environment and data following [README_original.md](README_original.md).
-2. Train or obtain checkpoints, then run the metrics as described in the
-   [analysis README](segmentation/analysis/README.md).
+2. Train of download the [trained ProtoSeg checkpoints](https://zenodo.org/records/24588494)
+   or obtain the original ScaleProtoSeg checkpoints using
+   [README_original.md](README_original.md), for both PascalVOC and Cityscapes datasets. Then follow the
+   [analysis README](segmentation/analysis/README.md) to run the metrics.
 3. Register checkpoints and browse or query results with the
    [measurement catalog](segmentation/catalog/README.md).
 
