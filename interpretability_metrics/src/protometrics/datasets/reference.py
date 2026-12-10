@@ -10,6 +10,7 @@ from PIL import Image
 from protometrics.datasets.cityscapes_parts import filter_official_parts
 from protometrics.datasets.pascal_parts import PASCAL_LEFT_RIGHT_PAIRS
 from protometrics.interfaces import Sample
+from protometrics.options import ExperimentalOptions
 
 PASCAL_LABELS = (
     "__background__", "aeroplane", "bicycle", "bird", "boat", "bottle", "bus", "car", "cat",
@@ -37,16 +38,16 @@ class ReferencePartDataset:
     """
 
     def __init__(
-        self, root, kind, preprocess, *, split="val", official_parts=True,
-        semantic_match=True, merge_left_right=False,
+        self, root, kind, preprocess, *, split="val",
+        experimental=ExperimentalOptions(), merge_left_right=False,
     ):
         if kind not in ("pascal", "cityscapes"):
             raise ValueError(f"Unknown reference dataset: {kind}")
         if merge_left_right and kind != "pascal":
             raise ValueError("Left/right merging is only defined for Pascal")
         self.root, self.kind, self.preprocess, self.split = Path(root), kind, preprocess, split
-        self.official_parts = official_parts
-        self.semantic_match = semantic_match
+        self.official_parts = experimental.official_parts_only
+        self.semantic_match = experimental.require_semantic_match
         self.merge_left_right = merge_left_right
         self.class_labels = dict(enumerate(PASCAL_LABELS if kind == "pascal" else CITY_LABELS, 1))
         self.semantic_ids = PASCAL_MAP if kind == "pascal" else CITY_MAP
@@ -67,6 +68,7 @@ class ReferencePartDataset:
             path = self.root / "annotations_PIDS" / self.split / f"{sample_id}.npy"
             parts = np.load(path) if path.is_file() else None
             part_centroids = None
+            background_centroids = None
             if parts is not None:
                 if parts.shape != semantic.shape:
                     raise ValueError(f"Part and semantic annotation sizes differ for {sample_id}")
@@ -83,6 +85,7 @@ class ReferencePartDataset:
                         parts = np.where(valid, parts, 0)
                 if self.merge_left_right:
                     part_centroids = {}
+                    background_centroids = {}
                     for class_id, label in self.class_labels.items():
                         reverse = {right: left for left, right in PASCAL_LEFT_RIGHT_PAIRS.get(label, ())}
                         for part_id in np.unique(parts[mapped == class_id]):
@@ -92,8 +95,9 @@ class ReferencePartDataset:
                             _, _, _, points = cv2.connectedComponentsWithStats(binary, 8, cv2.CV_32S)
                             key = (class_id, reverse.get(part_id, int(part_id)))
                             part_centroids.setdefault(key, []).extend(np.round(points[1:]).astype(int))
+                            background_centroids.setdefault(key, []).extend(np.round(points[:1]).astype(int))
             with Image.open(self.root / "img_with_margin_0" / self.split / f"{sample_id}.png") as source:
                 image = self.preprocess(source.convert("RGB"))
             if tuple(image.shape[-2:]) != semantic.shape:
                 raise ValueError(f"Preprocessing must preserve annotation alignment for {sample_id}")
-            yield Sample(str(sample_id), image, mapped, parts, part_centroids)
+            yield Sample(str(sample_id), image, mapped, parts, part_centroids, background_centroids)

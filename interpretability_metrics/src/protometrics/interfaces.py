@@ -34,6 +34,7 @@ class Sample:
     semantic: np.ndarray
     parts: Optional[np.ndarray]
     part_centroids: Optional[Mapping[tuple, np.ndarray]] = None
+    background_part_centroids: Optional[Mapping[tuple, np.ndarray]] = None
 
 
 class PartDataset(Protocol):
