@@ -13,7 +13,7 @@ dependencies = ["numpy", "pydantic>=2"]
 metrics = ["torch", "opencv-python", "tqdm", "pandas"]
 catalog = ["pandas", "python-dotenv"]
 ui = ["pandas", "python-dotenv", "streamlit"]
-datasets = ["Pillow"]
+datasets = ["Pillow", "opencv-python"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

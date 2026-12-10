@@ -54,19 +54,24 @@ def _activation_maps(model, image, assignments, sample_id):
     return maps[0]
 
 
-def _presence(maps, semantic, parts, class_id, proto_ids, quantile, max_parts, missing, options):
+def _presence(maps, semantic, parts, class_id, proto_ids, quantile, max_parts, missing, options, precomputed=None):
     class_mask = semantic == class_id
     masked_parts = np.where(class_mask, parts, 0)
-    centroids = {}
-    for part_id in np.unique(masked_parts):
-        if part_id <= 0:
-            continue
-        _, _, _, points = cv2.connectedComponentsWithStats(
-            (masked_parts == part_id).astype(np.uint8), 8, cv2.CV_32S
-        )
-        if not options.include_background_centroid:
-            points = points[1:]
-        centroids[int(part_id)] = np.round(points).astype(int)
+    if precomputed is not None:
+        if options.include_background_centroid:
+            raise ValueError("Precomputed part centroids cannot include legacy background centroids")
+        centroids = {part: points for (cls, part), points in precomputed.items() if cls == class_id}
+    else:
+        centroids = {}
+        for part_id in np.unique(masked_parts):
+            if part_id <= 0:
+                continue
+            _, _, _, points = cv2.connectedComponentsWithStats(
+                (masked_parts == part_id).astype(np.uint8), 8, cv2.CV_32S
+            )
+            if not options.include_background_centroid:
+                points = points[1:]
+            centroids[int(part_id)] = np.round(points).astype(int)
     if not centroids:
         return []
     rows = []
@@ -149,9 +154,9 @@ def measure(
             class_protos = [proto for proto in selected if assignments[proto, class_id - 1]]
             missing = None if metric == "consistency" else 0
             clean = _presence(maps, semantic, sample.parts, class_id, class_protos, quantile, dataset.max_parts,
-                              missing, experimental)
+                              missing, experimental, sample.part_centroids)
             noisy = dict(_presence(noisy_maps, semantic, sample.parts, class_id, class_protos, quantile,
-                                   dataset.max_parts, missing, experimental)) if noisy_maps is not None else {}
+                                   dataset.max_parts, missing, experimental, sample.part_centroids)) if noisy_maps is not None else {}
             for proto, hits in clean:
                 row = dict(sample_id=sample.sample_id, class_id=int(class_id), prototype_id=proto, repetition=0)
                 row.update({f"part_{i}": value for i, value in enumerate(hits)})

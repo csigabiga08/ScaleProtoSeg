@@ -30,6 +30,7 @@ def test_reference_pascal_filters_and_merges(tmp_path):
     sample = next(iter(dataset))
     assert sample.sample_id == "a"
     np.testing.assert_array_equal(sample.semantic, [[9, 9, 9]])
-    np.testing.assert_array_equal(sample.parts, [[2, 2, 0]])
+    np.testing.assert_array_equal(sample.parts, [[2, 3, 0]])
+    np.testing.assert_array_equal(sample.part_centroids[(9, 2)], [[0, 0], [1, 0]])
     with pytest.raises(ValueError, match="alignment"):
         next(iter(ReferencePartDataset(tmp_path, "pascal", lambda image: torch.zeros(3, 2, 2))))
