@@ -94,6 +94,10 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
         **run_input.model_dump(exclude={"model", "grouping_model", "data_type"}),
     )
     try:
+        if run_input.registration.get("runner"):
+            execution = output.result.execution.model_dump()
+            execution["runner"] = run_input.registration["runner"]
+            output.update_metadata(execution=execution)
         model = load_model_checkpoint(run_input.resolved_checkpoint_path).to(device)
         model.eval()
         protocol["implementation"]["epsilon"] = float(model.epsilon)
