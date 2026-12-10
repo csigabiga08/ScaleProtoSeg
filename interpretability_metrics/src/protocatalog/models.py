@@ -172,3 +172,20 @@ def relocate_model(reference, checkpoint, root=None):
     with _connect(root, write=True) as connection:
         connection.execute("UPDATE models SET record=? WHERE model_id=?", (json.dumps(record), record["model_id"]))
     return record
+
+
+def set_runner(reference, runner, root=None):
+    """Set a consumer command without altering the checkpoint identity."""
+    root = _root(root).resolve()
+    runner = RunnerConfig.model_validate(runner).model_dump()
+    with _connect(root, write=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        rows = connection.execute(
+            "SELECT record FROM models WHERE model_id=? OR name=?", (str(reference), str(reference))
+        ).fetchall()
+        if len(rows) != 1:
+            raise CatalogError(f"Registered model not found or ambiguous: {reference}")
+        record = ModelRegistration.model_validate_json(rows[0][0]).model_dump()
+        record["runner"] = runner
+        connection.execute("UPDATE models SET record=? WHERE model_id=?", (json.dumps(record), record["model_id"]))
+    return record

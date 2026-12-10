@@ -1,11 +1,14 @@
 """ScaleProtoSeg consumer entry point for the portable metric engine."""
 
 import argparse
+import inspect
 from importlib.metadata import version
+from pathlib import Path
 
 import torch
 
 from find_nearest import to_normalized_tensor
+from protometrics import engine, equivariance, part_activations
 from protometrics.datasets.reference import ReferencePartDataset
 from protometrics.engine import ExperimentalOptions, measure
 from segmentation.analysis.metrics.helpers import EvaluationContext, proto_filter
@@ -15,10 +18,12 @@ from segmentation.analysis.metrics.protocol import (
     StabilityRunInput,
 )
 from segmentation.catalog.output import MetricOutput
+from segmentation.catalog import sha256_file
 from protocatalog.datasets import find_dataset
 from segmentation.checkpoints import load_model_checkpoint
 from segmentation.constants import PASCAL_FILTER_CLASS
 from segmentation.data.pascal_parts import left_right_part_groups
+from segmentation.model.measurement import aligned_activations
 from settings import data_path
 
 
@@ -33,6 +38,14 @@ class ActivationAdapter:
     def prototype_activations(self, image):
         return self.model.prototype_activations(image, numpy_log=self.numpy_log)
 
+    def prototype_activation_batches(self, image, prototype_ids):
+        distances = self.model.prototype_distances(image)
+        for start in range(0, len(prototype_ids), 8):
+            ids = prototype_ids[start : start + 8]
+            yield ids, aligned_activations(
+                distances[:, ids], image.shape[-2:], self.model.epsilon, numpy_log=self.numpy_log
+            )
+
 
 def run(run_input, metric, *, device=None, dataset_reference=None):
     """Run a registered model and write a catalog-compatible measurement."""
@@ -41,8 +54,11 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
     labels = {key + 1: label for key, label in context.class_labels.items()}
     is_part_metric = metric != "imprecise_activations"
     if is_part_metric:
-        columns = [f"{prefix}part_{part}" for prefix in (("", "noisy_") if metric == "stability" else ("",))
-                   for part in range(context.max_parts + 1)]
+        columns = [
+            f"{prefix}part_{part}"
+            for prefix in (("", "noisy_") if metric == "stability" else ("",))
+            for part in range(context.max_parts + 1)
+        ]
         kwargs = dict(
             semantic_id_to_evaluation_id=context.semantic_ids,
             evaluation_class_id_to_label={str(key): value for key, value in labels.items()},
@@ -66,9 +82,14 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
         "alignment": "opencv_nearest",
     }
     output = MetricOutput(
-        metric, run_input.resolved_checkpoint_path, run_input.data_type,
-        model_name=run_input.model_name, training_phase=run_input.training_phase, protocol=protocol,
-        group_checkpoint=run_input.resolved_group_checkpoint_path, model_ref=run_input.model,
+        metric,
+        run_input.resolved_checkpoint_path,
+        run_input.data_type,
+        model_name=run_input.model_name,
+        training_phase=run_input.training_phase,
+        protocol=protocol,
+        group_checkpoint=run_input.resolved_group_checkpoint_path,
+        model_ref=run_input.model,
         grouping_model_ref=run_input.grouping_model,
         **run_input.model_dump(exclude={"model", "grouping_model", "data_type"}),
     )
@@ -80,11 +101,21 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
         protocol["implementation"]["part_merging"] = (
             "centroid_presence_or" if getattr(run_input, "merge_left_right_parts", False) else "none"
         )
+        protocol["implementation"]["source_sha256"] = {
+            "engine": sha256_file(Path(engine.__file__))[0],
+            "threshold": sha256_file(Path(equivariance.__file__))[0],
+            "part_scoring": sha256_file(Path(part_activations.__file__))[0],
+            "dataset_adapter": sha256_file(Path(inspect.getfile(ReferencePartDataset)))[0],
+            "model_activation": sha256_file(Path(inspect.getfile(aligned_activations)))[0],
+        }
         output.update_metadata(protocol=protocol)
         selected = None
         if run_input.resolved_group_checkpoint_path:
-            grouping = (model if run_input.resolved_group_checkpoint_path == run_input.resolved_checkpoint_path
-                        else load_model_checkpoint(run_input.resolved_group_checkpoint_path))
+            grouping = (
+                model
+                if run_input.resolved_group_checkpoint_path == run_input.resolved_checkpoint_path
+                else load_model_checkpoint(run_input.resolved_group_checkpoint_path)
+            )
             if not hasattr(grouping, "group_projection"):
                 raise ValueError("The registered grouping model has no group projection")
             grouping.eval()
@@ -96,9 +127,13 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
         if registration and registration["adapter"] != run_input.data_type:
             raise ValueError("Registered dataset adapter must match the model evaluation dataset")
         if registration:
-            output.update_dataset_metadata(registration_id=registration["dataset_id"], version=registration["version"],
-                                           adapter=registration["adapter"], root=registration["root"],
-                                           manifest=registration["manifest"])
+            output.update_dataset_metadata(
+                registration_id=registration["dataset_id"],
+                version=registration["version"],
+                adapter=registration["adapter"],
+                root=registration["root"],
+                manifest=registration["manifest"],
+            )
         experimental = ExperimentalOptions(
             official_parts_only=getattr(run_input, "official_parts_only", True),
             require_semantic_match=getattr(run_input, "require_semantic_match", True),
@@ -106,16 +141,24 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
         )
         dataset = ReferencePartDataset(
             registration["root"] if registration else data_path[run_input.data_type],
-            run_input.data_type, to_normalized_tensor,
+            run_input.data_type,
+            to_normalized_tensor,
             experimental=experimental,
             merge_left_right=getattr(run_input, "merge_left_right_parts", False),
         )
         result = measure(
-            metric, ActivationAdapter(model, numpy_log=is_part_metric), dataset, device=device,
+            metric,
+            ActivationAdapter(model, numpy_log=is_part_metric),
+            dataset,
+            device=device,
             prototype_ids=selected,
-            excluded_class_ids=PASCAL_FILTER_CLASS if metric == "consistency" and run_input.data_type == "pascal" else (),
-            quantile=getattr(run_input, "quantile", 0.8), threshold=getattr(run_input, "threshold", 0.8),
-            std_dev=getattr(run_input, "std_dev", 0.2), seed=getattr(run_input, "seed", 0),
+            excluded_class_ids=(
+                PASCAL_FILTER_CLASS if metric == "consistency" and run_input.data_type == "pascal" else ()
+            ),
+            quantile=getattr(run_input, "quantile", 0.8),
+            threshold=getattr(run_input, "threshold", 0.8),
+            std_dev=getattr(run_input, "std_dev", 0.2),
+            seed=getattr(run_input, "seed", 0),
             experimental=experimental,
         )
         output.set_candidates(dataset.sample_ids)
@@ -148,11 +191,18 @@ def main():
     if args.metric == "imprecise_activations":
         run_input = ImpreciseActivationsRunInput(**common)
     else:
-        common.update(quantile=args.quantile, official_parts_only=args.data_type == "cityscapes",
-                      require_semantic_match=args.data_type == "pascal", exclude_background_centroid=True,
-                      merge_left_right_parts=args.merge_left_right_parts)
-        run_input = (ConsistencyRunInput(**common, threshold=args.threshold) if args.metric == "consistency"
-                     else StabilityRunInput(**common, std_dev=args.std_dev, seed=args.seed))
+        common.update(
+            quantile=args.quantile,
+            official_parts_only=args.data_type == "cityscapes",
+            require_semantic_match=args.data_type == "pascal",
+            exclude_background_centroid=True,
+            merge_left_right_parts=args.merge_left_right_parts,
+        )
+        run_input = (
+            ConsistencyRunInput(**common, threshold=args.threshold)
+            if args.metric == "consistency"
+            else StabilityRunInput(**common, std_dev=args.std_dev, seed=args.seed)
+        )
     print(run(run_input, args.metric, device=args.device, dataset_reference=args.dataset))
 
 
