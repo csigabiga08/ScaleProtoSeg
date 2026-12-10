@@ -20,8 +20,11 @@ def main():
     input_type = types[metric]
     values = dict(model=spec["model"], data_type=dataset["adapter"])
     if metric != "imprecise_activations":
-        values.update(official_parts_only=dataset["adapter"] == "cityscapes",
-                      require_semantic_match=dataset["adapter"] == "pascal", exclude_background_centroid=True)
+        values.update(
+            official_parts_only=dataset["adapter"] == "cityscapes",
+            require_semantic_match=dataset["adapter"] == "pascal",
+            exclude_background_centroid=True,
+        )
     values.update(spec.get("parameters", {}))
     bundle = run(input_type.model_validate(values), metric, dataset_reference=spec["dataset"])
     print(json.dumps({"bundle": str(bundle)}))

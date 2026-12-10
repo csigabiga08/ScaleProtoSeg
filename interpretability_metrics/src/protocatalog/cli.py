@@ -228,6 +228,9 @@ def _command_parser():
     relocate = commands.add_parser("relocate-model", help="Update a location only if checkpoint contents match.")
     relocate.add_argument("model")
     relocate.add_argument("checkpoint")
+    set_runner = commands.add_parser("set-runner", help="Attach a consumer command to a registered model.")
+    set_runner.add_argument("model")
+    set_runner.add_argument("runner", type=Path, help="Runner configuration JSON file (argv and cwd).")
     commands.add_parser("list-datasets", help="List registered dataset installations.")
     dataset = commands.add_parser("register-dataset", help="Register one versioned dataset installation.")
     dataset.add_argument("--name", required=True)
@@ -275,11 +278,12 @@ def main(argv=None):
             )
             return 0
         root = configured_catalog_root()
-        if args.command in ("list-models", "register-model", "relocate-model"):
+        if args.command in ("list-models", "register-model", "relocate-model", "set-runner"):
             from protocatalog.models import (
                 list_models,
                 register_model,
                 relocate_model,
+                set_runner,
             )
 
             if args.command == "list-models":
@@ -297,8 +301,10 @@ def main(argv=None):
                     checkpoint=args.checkpoint,
                     runner=read_result(args.runner) if args.runner else None,
                 )
-            else:
+            elif args.command == "relocate-model":
                 result = relocate_model(args.model, args.checkpoint, root)
+            else:
+                result = set_runner(args.model, read_result(args.runner), root)
             print(json.dumps(result, indent=2))
             return 0
         if args.command in ("list-datasets", "register-dataset"):
