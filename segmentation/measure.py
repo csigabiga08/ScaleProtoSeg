@@ -81,6 +81,9 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
         "activation": "log_similarity_numpy" if is_part_metric else "log_similarity_torch",
         "alignment": "opencv_nearest",
     }
+    parameters = run_input.model_dump(exclude={"model", "grouping_model", "data_type"})
+    if run_input.grouping_model is not None:
+        parameters["grouping_model"] = run_input.grouping_model
     output = MetricOutput(
         metric,
         run_input.resolved_checkpoint_path,
@@ -91,7 +94,7 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
         group_checkpoint=run_input.resolved_group_checkpoint_path,
         model_ref=run_input.model,
         grouping_model_ref=run_input.grouping_model,
-        **run_input.model_dump(exclude={"model", "grouping_model", "data_type"}),
+        **parameters,
     )
     try:
         if run_input.registration.get("runner"):

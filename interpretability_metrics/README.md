@@ -102,7 +102,9 @@ python -m protocatalog.cli launch --model REGISTERED_MODEL --dataset pascal/v1 \
 The catalog writes a JSON job specification to the runner's standard input;
 the runner prints `{"bundle": "/absolute/path/to/measurement"}` as its last
 stdout line. The catalog verifies the resulting completed bundle and its
-registered model, dataset and metric. Runner commands execute with the
+registered model, dataset, metric and explicitly supplied parameters. A consumer
+must record supplied parameters in `result.json` under `parameters`.
+Runner commands execute with the
 catalog user's privileges; register only trusted commands and do not put
 secrets in their arguments or metadata. On Slurm, submit the same catalog
 command with the generic wrapper:
