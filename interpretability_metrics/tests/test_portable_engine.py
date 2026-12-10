@@ -1,7 +1,6 @@
 import numpy as np
 import pytest
 import torch
-
 from protometrics.engine import measure
 from protometrics.interfaces import Sample
 

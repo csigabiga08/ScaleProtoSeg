@@ -1,13 +1,13 @@
-import pytest
 import sys
-from pydantic import BaseModel
 
+import pytest
 from protocatalog import CatalogError
 from protocatalog.architectures import ARCHITECTURES, register_architecture
 from protocatalog.datasets import find_dataset, list_datasets, register_dataset
 from protocatalog.models import find_model, register_model, set_runner
 from protocatalog.output import MetricOutput
 from protocatalog.runner import launch
+from pydantic import BaseModel
 
 
 def test_dataset_registration_and_manifest_verification(tmp_path):

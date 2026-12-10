@@ -1,5 +1,5 @@
-import json
 import io
+import json
 import os
 import sys
 from pathlib import Path
@@ -7,15 +7,15 @@ from pathlib import Path
 import numpy as np
 import torch
 from PIL import Image
+from portable_model_fixture import FixtureModel
+from protocatalog.datasets import register_dataset
+from protocatalog.runner import launch
 
+from segmentation import measure_runner
 from segmentation.analysis.metrics.protocol import ConsistencyRunInput
 from segmentation.catalog import load_observations
 from segmentation.catalog.models import register_model
-from protocatalog.datasets import register_dataset
-from protocatalog.runner import launch
 from segmentation.measure import run
-from segmentation import measure_runner
-from portable_model_fixture import FixtureModel
 
 
 def test_portable_consumer_writes_valid_catalog_bundle(tmp_path, monkeypatch):

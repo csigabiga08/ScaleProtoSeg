@@ -4,7 +4,12 @@ import json
 import sys
 
 from protocatalog.datasets import find_dataset
-from protocatalog.protocol import ConsistencyRunInput, ImpreciseActivationsRunInput, StabilityRunInput
+from protocatalog.protocol import (
+    ConsistencyRunInput,
+    ImpreciseActivationsRunInput,
+    StabilityRunInput,
+)
+
 from segmentation.measure import run
 
 

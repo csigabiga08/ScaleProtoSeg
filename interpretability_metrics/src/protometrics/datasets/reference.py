@@ -6,7 +6,6 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PIL import Image
-
 from protometrics.datasets.cityscapes_parts import filter_official_parts
 from protometrics.datasets.pascal_parts import PASCAL_LEFT_RIGHT_PAIRS
 from protometrics.interfaces import Sample

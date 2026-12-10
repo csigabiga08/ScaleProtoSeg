@@ -6,20 +6,20 @@ from importlib.metadata import version
 from pathlib import Path
 
 import torch
-
-from find_nearest import to_normalized_tensor
+from protocatalog.datasets import find_dataset
 from protometrics import engine, equivariance, part_activations
 from protometrics.datasets.reference import ReferencePartDataset
 from protometrics.engine import ExperimentalOptions, measure
+
+from find_nearest import to_normalized_tensor
 from segmentation.analysis.metrics.helpers import EvaluationContext, proto_filter
 from segmentation.analysis.metrics.protocol import (
     ConsistencyRunInput,
     ImpreciseActivationsRunInput,
     StabilityRunInput,
 )
-from segmentation.catalog.output import MetricOutput
 from segmentation.catalog import sha256_file
-from protocatalog.datasets import find_dataset
+from segmentation.catalog.output import MetricOutput
 from segmentation.checkpoints import load_model_checkpoint
 from segmentation.constants import PASCAL_FILTER_CLASS
 from segmentation.data.pascal_parts import left_right_part_groups

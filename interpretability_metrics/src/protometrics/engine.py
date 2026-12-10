@@ -1,17 +1,16 @@
 """Dataset- and model-independent prototype segmentation measurements."""
 
+import math
 from dataclasses import dataclass
 from itertools import zip_longest
-import math
 from typing import Optional, Sequence
 
 import cv2
 import numpy as np
 import torch
-
 from protometrics.equivariance import quantile_map
-from protometrics.part_activations import consistent_prototypes, mean_part_activations
 from protometrics.options import ExperimentalOptions
+from protometrics.part_activations import consistent_prototypes, mean_part_activations
 
 
 @dataclass(frozen=True)

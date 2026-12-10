@@ -3,9 +3,9 @@ import json
 import numpy as np
 import torch
 from PIL import Image
-
 from protometrics.datasets.reference import CITY_MAP, PASCAL_MAP, ReferencePartDataset
 from protometrics.engine import measure
+
 from segmentation.analysis.metrics import helpers
 from segmentation.constants import CITYSCAPES_19_EVAL_CATEGORIES, PASCAL_ID_MAPPING
 
