@@ -15,6 +15,13 @@ from protocatalog.architectures import validate_config
 from protometrics.schema import Artifact, Text
 
 
+class RunnerConfig(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    argv: Annotated[list[Text], Field(min_length=1)]
+    cwd: Text
+
+
 class ModelRegistration(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
@@ -28,6 +35,7 @@ class ModelRegistration(BaseModel):
     tags: dict[str, str] = Field(default_factory=dict)
     checkpoint: Artifact
     created_at_utc: Text
+    runner: Optional[RunnerConfig] = None
 
     @model_validator(mode="after")
     def architecture_config(self):
@@ -39,7 +47,8 @@ class ModelRegistration(BaseModel):
             pass
         else:
             raise ValueError("A model name must not itself be a UUID")
-        self.config = validate_config(self.architecture, self.schema_version, self.config)
+        if not isinstance(self.config.get("stage"), str) or not self.config["stage"].strip():
+            raise ValueError("Model config requires a nonempty stage")
         return self
 
 
@@ -123,7 +132,7 @@ def find_model(reference, root=None, *, verify=False):
 
 
 def register_model(
-    *, name, architecture, config, dataset, checkpoint, seed=None, tags=None, schema_version=1, root=None
+    *, name, architecture, config, dataset, checkpoint, seed=None, tags=None, schema_version=1, root=None, runner=None
 ):
     root = _root(root).resolve()
     path = Path(checkpoint).expanduser().resolve()
@@ -132,13 +141,14 @@ def register_model(
         model_id=str(uuid.uuid4()),
         name=name,
         architecture=architecture,
-        config=config,
+        config=validate_config(architecture, schema_version, config),
         dataset=dataset,
         schema_version=schema_version,
         seed=seed,
         tags=tags or {},
         checkpoint=Artifact(path=str(path), sha256=digest, bytes=size),
         created_at_utc=datetime.now(timezone.utc).isoformat(),
+        runner=runner,
     ).model_dump()
     try:
         with _connect(root, write=True) as connection:

@@ -216,6 +216,12 @@ class MetricOutput:
             setattr(self.result.model, key, value)
         self._write_result()
 
+    def update_dataset_metadata(self, **fields):
+        self._ensure_running()
+        for key, value in fields.items():
+            setattr(self.result.dataset, key, _json_value(value))
+        self._write_result()
+
     def set_selected_prototype_ids(self, prototype_ids):
         self.update_metadata(selected_prototype_ids=list(dict.fromkeys(int(value) for value in prototype_ids)))
 
