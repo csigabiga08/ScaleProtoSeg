@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "prototype-interpretability-metrics"
 version = "0.1.0"
 description = "Interpretability metrics and a measurement catalog for prototype segmentation"
+readme = "README.md"
 requires-python = ">=3.9"
 dependencies = ["numpy", "pydantic>=2"]
 

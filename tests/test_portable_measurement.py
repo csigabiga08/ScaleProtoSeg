@@ -1,4 +1,8 @@
 import json
+import io
+import os
+import sys
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -8,7 +12,10 @@ from segmentation.analysis.metrics.protocol import ConsistencyRunInput
 from segmentation.catalog import load_observations
 from segmentation.catalog.models import register_model
 from protocatalog.datasets import register_dataset
+from protocatalog.runner import launch
 from segmentation.measure import run
+from segmentation import measure_runner
+from portable_model_fixture import FixtureModel
 
 
 def test_portable_consumer_writes_valid_catalog_bundle(tmp_path, monkeypatch):
@@ -64,3 +71,49 @@ def test_portable_consumer_writes_valid_catalog_bundle(tmp_path, monkeypatch):
     assert record["protocol"]["parts"]["require_semantic_match"]
     assert record["dataset"]["registration_id"] == dataset["dataset_id"]
     assert len(rows) == 1 and rows[0]["prototype_id"] == "0"
+
+
+def test_runner_parameters_cannot_replace_registered_inputs(monkeypatch):
+    monkeypatch.setattr(measure_runner, "find_dataset", lambda *args, **kwargs: {"adapter": "pascal"})
+    spec = {"model": "chosen", "dataset": "pascal/v1", "metric": "consistency", "parameters": {"model": "other"}}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(spec)))
+    import pytest
+
+    with pytest.raises(ValueError, match="cannot replace"):
+        measure_runner.main()
+
+
+def test_catalog_launch_runs_consumer_in_subprocess(tmp_path, monkeypatch):
+    root = tmp_path / "catalog"
+    root.mkdir()
+    monkeypatch.setenv("MEASUREMENT_CATALOG_ROOT", str(root))
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).parent) + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    for dirname in ("annotations", "annotations_PIDS", "annotations_SIDS", "img_with_margin_0"):
+        (tmp_path / dirname / "val").mkdir(parents=True)
+    (tmp_path / "all_images.json").write_text(json.dumps({"val": ["a"]}))
+    semantic = np.ones((2, 2), dtype=np.uint8)
+    for dirname in ("annotations", "annotations_PIDS", "annotations_SIDS"):
+        np.save(tmp_path / dirname / "val" / "a.npy", semantic)
+    Image.new("RGB", (2, 2)).save(tmp_path / "img_with_margin_0/val/a.png")
+    dataset = register_dataset(root=root, name="pascal", version="v1", adapter="pascal", path=tmp_path)
+    checkpoint = tmp_path / "model.pth"
+    torch.save(FixtureModel(), checkpoint)
+    runner = {"argv": [sys.executable, "-m", "segmentation.measure_runner"], "cwd": str(Path(__file__).parents[1])}
+    model = register_model(
+        root=root,
+        name="fixture",
+        architecture="ProtoSeg",
+        dataset="pascal",
+        config={"stage": "push"},
+        checkpoint=checkpoint,
+        runner=runner,
+    )
+    bundle = launch(
+        root, model=model["model_id"], dataset=dataset["dataset_id"], metric="consistency", parameters={"quantile": 0.0}
+    )
+    record, rows = load_observations(bundle)
+    assert record["scores"]["consistency"]["value"] == 1
+    assert record["execution"]["runner"] == runner
+    assert record["dataset"]["registration_id"] == dataset["dataset_id"]
+    assert len(rows) == 1

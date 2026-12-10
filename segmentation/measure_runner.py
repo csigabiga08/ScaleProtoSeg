@@ -25,7 +25,10 @@ def main():
             require_semantic_match=dataset["adapter"] == "pascal",
             exclude_background_centroid=True,
         )
-    values.update(spec.get("parameters", {}))
+    parameters = spec.get("parameters", {})
+    if not isinstance(parameters, dict) or set(parameters) & {"model", "data_type"}:
+        raise ValueError("Run parameters cannot replace registered model or dataset inputs")
+    values.update(parameters)
     bundle = run(input_type.model_validate(values), metric, dataset_reference=spec["dataset"])
     print(json.dumps({"bundle": str(bundle)}))
 

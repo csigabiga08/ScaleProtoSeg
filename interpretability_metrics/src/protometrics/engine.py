@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from itertools import zip_longest
+import math
 from typing import Optional, Sequence
 
 import cv2
@@ -51,6 +52,8 @@ def _activation_batches(model, image, assignments, selected, sample_id):
     seen = []
     for ids, maps in batches:
         ids = list(ids)
+        if ids != selected[len(seen) : len(seen) + len(ids)]:
+            raise ValueError(f"Activation batches must cover selected prototype IDs in order for {sample_id}")
         expected = (1, len(ids), *image.shape[-2:])
         if not ids or not isinstance(maps, torch.Tensor) or tuple(maps.shape) != expected:
             raise ValueError(f"Invalid activation shape for {sample_id}; expected {expected}")
@@ -122,7 +125,7 @@ def measure(
     """
     if metric not in ("consistency", "stability", "imprecise_activations"):
         raise ValueError(f"Unknown metric: {metric}")
-    if not 0 <= quantile <= 1 or not 0 <= threshold <= 1 or std_dev < 0:
+    if not 0 <= quantile <= 1 or not 0 <= threshold <= 1 or not math.isfinite(std_dev) or std_dev < 0:
         raise ValueError("Invalid metric parameters")
     labels = dataset.class_labels
     if set(labels) != set(range(1, len(labels) + 1)):

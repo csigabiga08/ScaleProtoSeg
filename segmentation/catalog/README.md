@@ -1,10 +1,15 @@
 # Measurement catalog
 
+The portable catalog and its dataset registry and runner are documented in
+[`interpretability_metrics/README.md`](../../interpretability_metrics/README.md).
+The legacy import paths below remain available.
+
 ## Registering checkpoints
 
-Architecture schemas live in `segmentation/catalog/architectures.py`, without
-importing model code or Torch. Add a versioned schema there for a new architecture;
-retain existing versions so old registrations stay readable. Print the schemas with
+Architecture schemas live in `protocatalog.architectures`, without importing
+model code or Torch. Additional versioned Pydantic schemas can be registered
+with `register_architecture` before registering a checkpoint; stored records
+remain readable without the plugin. Print the currently registered schemas with
 `python -m segmentation.catalog.cli architectures`. Configs reject unknown fields.
 `ProtoSeg` requires `stage`; `ScaleProtoSeg` also requires the explicit `grouped`
 boolean. Optional backbone, prototype shape, scale/group counts describe known
