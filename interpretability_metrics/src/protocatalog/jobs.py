@@ -15,14 +15,13 @@ from itertools import product
 from pathlib import Path
 
 import pandas as pd
-from pydantic import ValidationError
-
 from protocatalog import table as table
 from protocatalog.protocol import (
     ConsistencyRunInput,
     ImpreciseActivationsRunInput,
     StabilityRunInput,
 )
+from pydantic import ValidationError
 
 PROTOTYPE_PATH = "model.inputs.prototype_checkpoint.path"
 RUN_INPUTS = {
@@ -177,8 +176,7 @@ def measurement_arguments(configuration, frame, root=None):
     if metric not in RUN_INPUTS:
         raise ValueError("Only consistency, stability, and imprecise activation measurements can be submitted.")
     input_type = RUN_INPUTS[metric]
-    from protocatalog.models import model_snapshot
-    from protocatalog.models import find_model
+    from protocatalog.models import find_model, model_snapshot
 
     model_reference = configuration.get("model.registration_id")
     if not model_reference or model_reference == table.MISSING:
@@ -394,6 +392,115 @@ def slurm_command(checkout, root, node, arguments):
         str(Path(checkout).resolve() / "scripts/run_metric.slurm"),
         *arguments,
     ]
+
+
+def portable_arguments(model, dataset, metric, parameters, root):
+    """Resolve immutable inputs and pin the registered runner for one portable job."""
+    from protocatalog.datasets import find_dataset
+    from protocatalog.models import find_model
+    from protocatalog.runner import runner_fingerprint
+
+    if not isinstance(metric, str) or not metric.strip():
+        raise ValueError("A metric name is required.")
+    if not isinstance(parameters, dict) or set(parameters) & {"model", "dataset", "data_type"}:
+        raise ValueError("Parameters must be an object without model or dataset identity fields.")
+    try:
+        parameters_json = json.dumps(parameters, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError) as error:
+        raise ValueError("Parameters must contain finite JSON values.") from error
+    registered_model = find_model(model, root, verify=True)
+    registered_dataset = find_dataset(dataset, root, verify=True)
+    runner = registered_model.get("runner")
+    if not runner:
+        raise ValueError("The selected model has no registered runner.")
+    return [
+        "portable-v1",
+        registered_model["model_id"],
+        registered_dataset["dataset_id"],
+        metric,
+        parameters_json,
+        runner_fingerprint(runner),
+    ]
+
+
+def portable_slurm_command(checkout, root, node, arguments):
+    _, model, dataset, metric, parameters, fingerprint = arguments
+    return [
+        "sbatch",
+        "--parsable",
+        "--export=ALL",
+        f"--nodelist={node}",
+        f"--chdir={Path(checkout).resolve()}",
+        f"--output={Path(root).resolve() / 'submissions' / 'metric-%j.out'}",
+        str(Path(__file__).with_name("launch.slurm")),
+        "--model",
+        model,
+        "--dataset",
+        dataset,
+        "--metric",
+        metric,
+        "--parameters",
+        parameters,
+        "--runner-sha256",
+        fingerprint,
+    ]
+
+
+def submit_portable(model, dataset, metric, parameters, checkout, root, python):
+    """Claim a portable configuration once, then submit its registered runner to Slurm."""
+    root, checkout = Path(root).resolve(), Path(checkout).resolve()
+    arguments = portable_arguments(model, dataset, metric, parameters, root)
+    python = Path(python).expanduser().absolute()
+    if not python.is_file() or not os.access(python, os.X_OK):
+        raise ValueError("Select an executable catalog Python interpreter.")
+    subprocess.run(
+        [str(python), "-c", "import protocatalog.cli"], capture_output=True, text=True, check=True, timeout=30
+    )
+    node = current_slurm_node()
+    if not checkout.is_dir() or not Path(__file__).with_name("launch.slurm").is_file():
+        raise ValueError("The checkout or portable Slurm wrapper is unavailable.")
+    if not os.access(root / "measurements", os.W_OK):
+        raise ValueError("The catalog measurements directory must be writable by the job user.")
+    record = {
+        "status": "submitting",
+        "arguments": arguments,
+        "node": node,
+        "python": str(python),
+        "checkout": str(checkout),
+        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+    }
+    environment = {**os.environ, "MEASUREMENT_CATALOG_ROOT": str(root), "CATALOG_PYTHON": str(python)}
+    with submission_lock(root, arguments):
+        if portable_arguments(model, dataset, metric, parameters, root) != arguments:
+            raise ValueError("Registered inputs changed; reload before submitting.")
+        receipt = submission_path(root, arguments)
+        try:
+            with receipt.open("x") as stream:
+                json.dump(record, stream, indent=2)
+        except FileExistsError as error:
+            raise ValueError(f"This configuration already has a submission receipt: {receipt}") from error
+        try:
+            result = subprocess.run(
+                portable_slurm_command(checkout, root, node, arguments),
+                cwd=checkout,
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=30,
+            )
+            job_id = result.stdout.strip().split(";")[0]
+            if not job_id.isdigit():
+                raise ValueError(f"Unexpected sbatch response: {result.stdout.strip()}")
+            record.update(status="submitted", job_id=job_id)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            record.update(status="submission_error", error=str(error))
+            raise
+        finally:
+            temporary = receipt.with_suffix(".tmp")
+            temporary.write_text(json.dumps(record, indent=2))
+            temporary.replace(receipt)
+    return record
 
 
 def submit_measurement(configuration, checkout, root, python):

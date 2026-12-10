@@ -1,5 +1,6 @@
 """Launch a registered consumer as a subprocess using a JSON stdin contract."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -10,13 +11,20 @@ from protocatalog.datasets import find_dataset
 from protocatalog.models import find_model
 
 
-def launch(root, *, model, dataset, metric, parameters=None, timeout=None):
+def runner_fingerprint(runner):
+    payload = json.dumps(runner, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def launch(root, *, model, dataset, metric, parameters=None, timeout=None, expected_runner_sha256=None):
     root = Path(root).resolve()
     registered_model = find_model(model, root, verify=True)
     registered_dataset = find_dataset(dataset, root, verify=True)
     runner = registered_model.get("runner")
     if not runner:
         raise CatalogError("Registered model has no runner command")
+    if expected_runner_sha256 is not None and runner_fingerprint(runner) != expected_runner_sha256:
+        raise CatalogError("Registered runner changed since submission")
     spec = {
         "model": registered_model["model_id"],
         "dataset": registered_dataset["dataset_id"],
