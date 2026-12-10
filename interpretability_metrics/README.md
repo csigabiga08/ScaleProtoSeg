@@ -109,14 +109,20 @@ command with the generic wrapper:
 
 ```bash
 export CATALOG_PYTHON=/absolute/path/to/catalog-python
-sbatch interpretability_metrics/scripts/launch.slurm \
+sbatch interpretability_metrics/src/protocatalog/launch.slurm \
   --model REGISTERED_MODEL --dataset pascal/v1 --metric consistency
 ```
+
+The catalog's Coverage tab also has a **Run a registered portable consumer**
+section. It submits a Slurm job using the registered runner, pins its command
+fingerprint and creates a receipt to block accidental duplicate submissions.
+Review uncertain or failed receipts before manually retrying.
 
 New portable runs record the package and protocol versions, source fingerprints,
 activation convention, epsilon, dataset registration when supplied, model
 checkpoint hash and execution metadata. Compare protocols and dataset provenance
-before comparing scores. The existing Hydra/Slurm entry points and Coverage UI
-retain the historical implementation and flags for article experiments; use the
-portable entry point above for the revised defaults. Both write the same bundle
-format. Legacy results lack the new implementation metadata and remain readable.
+before comparing scores. The existing Hydra/Slurm entry points and Coverage
+matrix retain the historical implementation and flags for article experiments;
+use the portable section or entry point above for the revised defaults. Both write
+the same bundle format. Legacy results lack the new implementation metadata and
+remain readable.

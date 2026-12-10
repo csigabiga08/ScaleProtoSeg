@@ -245,6 +245,7 @@ def _command_parser():
     launch.add_argument("--metric", required=True)
     launch.add_argument("--parameters", default="{}", help="JSON object of consumer run parameters.")
     launch.add_argument("--timeout", type=float)
+    launch.add_argument("--runner-sha256", help="Reject execution if the registered runner has changed.")
     return parser
 
 
@@ -318,8 +319,15 @@ def main(argv=None):
         if args.command == "launch":
             from protocatalog.runner import launch
 
-            bundle = launch(root, model=args.model, dataset=args.dataset, metric=args.metric,
-                            parameters=json.loads(args.parameters), timeout=args.timeout)
+            bundle = launch(
+                root,
+                model=args.model,
+                dataset=args.dataset,
+                metric=args.metric,
+                parameters=json.loads(args.parameters),
+                timeout=args.timeout,
+                expected_runner_sha256=args.runner_sha256,
+            )
             print(json.dumps({"bundle": str(bundle)}))
             return 0
         if args.command == "list":
