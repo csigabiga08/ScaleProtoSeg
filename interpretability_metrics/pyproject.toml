@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prototype-interpretability-metrics"
+version = "0.1.0"
+description = "Interpretability metrics and a measurement catalog for prototype segmentation"
+requires-python = ">=3.9"
+dependencies = ["numpy", "pydantic>=2"]
+
+[project.optional-dependencies]
+metrics = ["torch", "opencv-python", "tqdm"]
+catalog = ["pandas", "python-dotenv"]
+ui = ["pandas", "python-dotenv", "streamlit"]
+datasets = ["Pillow"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

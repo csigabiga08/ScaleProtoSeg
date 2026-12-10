@@ -1,5 +1,6 @@
 # Lightweight catalog browser; versions match the Python 3.12 evaluation profile.
 -e .
+-e ./interpretability_metrics
 
 pandas==3.0.5
 pydantic==2.13.5
