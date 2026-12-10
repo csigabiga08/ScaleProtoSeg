@@ -10,7 +10,7 @@ requires-python = ">=3.9"
 dependencies = ["numpy", "pydantic>=2"]
 
 [project.optional-dependencies]
-metrics = ["torch", "opencv-python", "tqdm"]
+metrics = ["torch", "opencv-python", "tqdm", "pandas"]
 catalog = ["pandas", "python-dotenv"]
 ui = ["pandas", "python-dotenv", "streamlit"]
 datasets = ["Pillow"]
