@@ -27,6 +27,18 @@ ARCHITECTURES = {
 }
 
 
+def register_architecture(name, version, schema):
+    """Add an architecture schema without importing model implementations."""
+    if not name or not isinstance(version, int) or version < 1:
+        raise ValueError("Architecture name and positive version are required")
+    if not isinstance(schema, type) or not issubclass(schema, BaseModel):
+        raise TypeError("Architecture schema must be a Pydantic model")
+    key = (name, version)
+    if key in ARCHITECTURES and ARCHITECTURES[key] is not schema:
+        raise ValueError(f"Architecture schema already registered: {name}/{version}")
+    ARCHITECTURES[key] = schema
+
+
 def validate_config(architecture, version, config):
     schema = ARCHITECTURES.get((architecture, version))
     if schema is None:

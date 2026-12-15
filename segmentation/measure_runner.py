@@ -1,0 +1,31 @@
+"""JSON stdin runner for catalog-launched ScaleProtoSeg measurements."""
+
+import json
+import sys
+
+from protocatalog.datasets import find_dataset
+from protocatalog.protocol import ConsistencyRunInput, ImpreciseActivationsRunInput, StabilityRunInput
+from segmentation.measure import run
+
+
+def main():
+    spec = json.load(sys.stdin)
+    metric = spec["metric"]
+    dataset = find_dataset(spec["dataset"], verify=True)
+    types = {
+        "consistency": ConsistencyRunInput,
+        "stability": StabilityRunInput,
+        "imprecise_activations": ImpreciseActivationsRunInput,
+    }
+    input_type = types[metric]
+    values = dict(model=spec["model"], data_type=dataset["adapter"])
+    if metric != "imprecise_activations":
+        values.update(official_parts_only=dataset["adapter"] == "cityscapes",
+                      require_semantic_match=dataset["adapter"] == "pascal", exclude_background_centroid=True)
+    values.update(spec.get("parameters", {}))
+    bundle = run(input_type.model_validate(values), metric, dataset_reference=spec["dataset"])
+    print(json.dumps({"bundle": str(bundle)}))
+
+
+if __name__ == "__main__":
+    main()

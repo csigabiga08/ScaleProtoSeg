@@ -224,9 +224,24 @@ def _command_parser():
     register.add_argument("--seed", type=int)
     register.add_argument("--tags", default="{}", help="JSON object of universal string tags.")
     register.add_argument("--checkpoint", required=True)
+    register.add_argument("--runner", help="Runner configuration JSON file (argv and cwd).")
     relocate = commands.add_parser("relocate-model", help="Update a location only if checkpoint contents match.")
     relocate.add_argument("model")
     relocate.add_argument("checkpoint")
+    commands.add_parser("list-datasets", help="List registered dataset installations.")
+    dataset = commands.add_parser("register-dataset", help="Register one versioned dataset installation.")
+    dataset.add_argument("--name", required=True)
+    dataset.add_argument("--version", required=True)
+    dataset.add_argument("--adapter", required=True)
+    dataset.add_argument("--path", required=True)
+    dataset.add_argument("--manifest")
+    dataset.add_argument("--tags", default="{}")
+    launch = commands.add_parser("launch", help="Run a registered model consumer locally.")
+    launch.add_argument("--model", required=True)
+    launch.add_argument("--dataset", required=True, help="Dataset ID or name/version.")
+    launch.add_argument("--metric", required=True)
+    launch.add_argument("--parameters", default="{}", help="JSON object of consumer run parameters.")
+    launch.add_argument("--timeout", type=float)
     return parser
 
 
@@ -280,10 +295,26 @@ def main(argv=None):
                     seed=args.seed,
                     tags=json.loads(args.tags),
                     checkpoint=args.checkpoint,
+                    runner=read_result(args.runner) if args.runner else None,
                 )
             else:
                 result = relocate_model(args.model, args.checkpoint, root)
             print(json.dumps(result, indent=2))
+            return 0
+        if args.command in ("list-datasets", "register-dataset"):
+            from protocatalog.datasets import list_datasets, register_dataset
+
+            result = (list_datasets(root) if args.command == "list-datasets" else
+                      register_dataset(root=root, name=args.name, version=args.version, adapter=args.adapter,
+                                       path=args.path, manifest=args.manifest, tags=json.loads(args.tags)))
+            print(json.dumps(result, indent=2))
+            return 0
+        if args.command == "launch":
+            from protocatalog.runner import launch
+
+            bundle = launch(root, model=args.model, dataset=args.dataset, metric=args.metric,
+                            parameters=json.loads(args.parameters), timeout=args.timeout)
+            print(json.dumps({"bundle": str(bundle)}))
             return 0
         if args.command == "list":
             records = find_records(root, **_filters(args))

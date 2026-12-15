@@ -15,6 +15,7 @@ from segmentation.analysis.metrics.protocol import (
     StabilityRunInput,
 )
 from segmentation.catalog.output import MetricOutput
+from protocatalog.datasets import find_dataset
 from segmentation.checkpoints import load_model_checkpoint
 from segmentation.constants import PASCAL_FILTER_CLASS
 from segmentation.data.pascal_parts import left_right_part_groups
@@ -33,7 +34,7 @@ class ActivationAdapter:
         return self.model.prototype_activations(image, numpy_log=self.numpy_log)
 
 
-def run(run_input, metric, *, device=None):
+def run(run_input, metric, *, device=None, dataset_reference=None):
     """Run a registered model and write a catalog-compatible measurement."""
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     context = EvaluationContext.for_dataset(run_input.data_type)
@@ -91,10 +92,22 @@ def run(run_input, metric, *, device=None):
         elif metric == "consistency" and hasattr(model, "group_projection"):
             output.register_input("group_checkpoint", run_input.resolved_checkpoint_path)
             selected = proto_filter(model)
+        registration = find_dataset(dataset_reference, verify=True) if dataset_reference else None
+        if registration and registration["adapter"] != run_input.data_type:
+            raise ValueError("Registered dataset adapter must match the model evaluation dataset")
+        if registration:
+            output.update_dataset_metadata(registration_id=registration["dataset_id"], version=registration["version"],
+                                           adapter=registration["adapter"], root=registration["root"],
+                                           manifest=registration["manifest"])
+        experimental = ExperimentalOptions(
+            official_parts_only=getattr(run_input, "official_parts_only", True),
+            require_semantic_match=getattr(run_input, "require_semantic_match", True),
+            include_background_centroid=not getattr(run_input, "exclude_background_centroid", True),
+        )
         dataset = ReferencePartDataset(
-            data_path[run_input.data_type], run_input.data_type, to_normalized_tensor,
-            official_parts=getattr(run_input, "official_parts_only", True),
-            semantic_match=getattr(run_input, "require_semantic_match", True),
+            registration["root"] if registration else data_path[run_input.data_type],
+            run_input.data_type, to_normalized_tensor,
+            experimental=experimental,
             merge_left_right=getattr(run_input, "merge_left_right_parts", False),
         )
         result = measure(
@@ -103,9 +116,7 @@ def run(run_input, metric, *, device=None):
             excluded_class_ids=PASCAL_FILTER_CLASS if metric == "consistency" and run_input.data_type == "pascal" else (),
             quantile=getattr(run_input, "quantile", 0.8), threshold=getattr(run_input, "threshold", 0.8),
             std_dev=getattr(run_input, "std_dev", 0.2), seed=getattr(run_input, "seed", 0),
-            experimental=ExperimentalOptions(
-                include_background_centroid=not getattr(run_input, "exclude_background_centroid", True)
-            ),
+            experimental=experimental,
         )
         output.set_candidates(dataset.sample_ids)
         output.set_selected_prototype_ids(result.selected_prototype_ids)
@@ -126,6 +137,7 @@ def main():
     parser.add_argument("--grouping-model")
     parser.add_argument("--data-type", choices=("pascal", "cityscapes"), required=True)
     parser.add_argument("--device")
+    parser.add_argument("--dataset", help="Registered dataset ID or name/version")
     parser.add_argument("--quantile", type=float, default=0.8)
     parser.add_argument("--threshold", type=float, default=0.8)
     parser.add_argument("--std-dev", type=float, default=0.2)
@@ -141,7 +153,7 @@ def main():
                       merge_left_right_parts=args.merge_left_right_parts)
         run_input = (ConsistencyRunInput(**common, threshold=args.threshold) if args.metric == "consistency"
                      else StabilityRunInput(**common, std_dev=args.std_dev, seed=args.seed))
-    print(run(run_input, args.metric, device=args.device))
+    print(run(run_input, args.metric, device=args.device, dataset_reference=args.dataset))
 
 
 if __name__ == "__main__":
