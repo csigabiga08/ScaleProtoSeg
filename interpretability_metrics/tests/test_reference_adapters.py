@@ -4,11 +4,7 @@ import numpy as np
 import pytest
 import torch
 from PIL import Image
-from protometrics.datasets.reference import (
-    CityscapesPartDataset,
-    PascalPartDataset,
-    ReferencePartDataset,
-)
+from protometrics.datasets.reference import CityscapesPartDataset, PascalPartDataset
 from protometrics.options import ExperimentalOptions
 
 
@@ -50,7 +46,7 @@ def test_reference_pascal_filters_and_merges(tmp_path):
     np.testing.assert_array_equal(sample.part_centroids[(9, 2)], [[0, 0], [1, 0]])
     assert len(sample.background_part_centroids[(9, 2)]) == 2
     with pytest.raises(ValueError, match="alignment"):
-        next(iter(ReferencePartDataset(tmp_path, "pascal", lambda image: torch.zeros(3, 2, 2))))
+        next(iter(PascalPartDataset(tmp_path, lambda image: torch.zeros(3, 2, 2))))
 
 
 def test_cityscapes_filters_official_parts_and_maps_semantics(tmp_path):
@@ -92,10 +88,7 @@ def test_enabled_filter_checks_sid_shape(tmp_path, dataset_class, semantic):
         next(iter(dataset_class(tmp_path, _preprocess)))
 
 
-def test_legacy_factory_and_cityscapes_merge_validation(tmp_path):
+def test_cityscapes_merge_validation(tmp_path):
     _write_sample(tmp_path, [[18]])
-    assert isinstance(ReferencePartDataset(tmp_path, "cityscapes", _preprocess), CityscapesPartDataset)
     with pytest.raises(ValueError, match="only defined for Pascal"):
         CityscapesPartDataset(tmp_path, _preprocess, merge_left_right=True)
-    with pytest.raises(ValueError, match="Unknown reference dataset"):
-        ReferencePartDataset(tmp_path, "unknown", _preprocess)

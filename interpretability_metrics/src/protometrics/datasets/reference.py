@@ -198,15 +198,3 @@ class CityscapesPartDataset(ReferencePartDatasetBase):
         if self.official_parts:
             parts = filter_official_parts(self._load_sids(sample_id, semantic), parts)
         return parts, None, None
-
-
-def ReferencePartDataset(
-    root, kind, preprocess, *, split="val", experimental=ExperimentalOptions(), merge_left_right=False
-):
-    """Construct a reference adapter using the original dataset-kind interface."""
-    adapters = {"pascal": PascalPartDataset, "cityscapes": CityscapesPartDataset}
-    try:
-        adapter = adapters[kind]
-    except KeyError as error:
-        raise ValueError(f"Unknown reference dataset: {kind}") from error
-    return adapter(root, preprocess, split=split, experimental=experimental, merge_left_right=merge_left_right)
