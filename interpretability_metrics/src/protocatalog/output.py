@@ -40,7 +40,7 @@ def _git_commit():
     try:
         return subprocess.run(
             ["git", "rev-parse", "HEAD"],
-            cwd=Path(__file__).resolve().parent,
+            cwd=Path.cwd(),
             capture_output=True,
             text=True,
             timeout=10,
