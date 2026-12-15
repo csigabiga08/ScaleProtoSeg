@@ -33,6 +33,7 @@ class Sample:
     image: "Tensor"
     semantic: np.ndarray
     parts: Optional[np.ndarray]
+    part_centroids: Optional[Mapping[tuple, np.ndarray]] = None
 
 
 class PartDataset(Protocol):

@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import cv2
 import numpy as np
 from PIL import Image
 
@@ -65,6 +66,7 @@ class ReferencePartDataset:
                 raise ValueError(f"Unmapped semantic labels for {sample_id}")
             path = self.root / "annotations_PIDS" / self.split / f"{sample_id}.npy"
             parts = np.load(path) if path.is_file() else None
+            part_centroids = None
             if parts is not None:
                 if parts.shape != semantic.shape:
                     raise ValueError(f"Part and semantic annotation sizes differ for {sample_id}")
@@ -80,12 +82,18 @@ class ReferencePartDataset:
                         valid = (sids == semantic) & (sids >= 1) & (sids <= 20) & (parts > 0)
                         parts = np.where(valid, parts, 0)
                 if self.merge_left_right:
-                    parts = parts.copy()
+                    part_centroids = {}
                     for class_id, label in self.class_labels.items():
-                        for left, right in PASCAL_LEFT_RIGHT_PAIRS.get(label, ()):
-                            parts[(mapped == class_id) & (parts == right)] = left
+                        reverse = {right: left for left, right in PASCAL_LEFT_RIGHT_PAIRS.get(label, ())}
+                        for part_id in np.unique(parts[mapped == class_id]):
+                            if part_id <= 0:
+                                continue
+                            binary = ((mapped == class_id) & (parts == part_id)).astype(np.uint8)
+                            _, _, _, points = cv2.connectedComponentsWithStats(binary, 8, cv2.CV_32S)
+                            key = (class_id, reverse.get(part_id, int(part_id)))
+                            part_centroids.setdefault(key, []).extend(np.round(points[1:]).astype(int))
             with Image.open(self.root / "img_with_margin_0" / self.split / f"{sample_id}.png") as source:
                 image = self.preprocess(source.convert("RGB"))
             if tuple(image.shape[-2:]) != semantic.shape:
                 raise ValueError(f"Preprocessing must preserve annotation alignment for {sample_id}")
-            yield Sample(str(sample_id), image, mapped, parts)
+            yield Sample(str(sample_id), image, mapped, parts, part_centroids)
