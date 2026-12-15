@@ -97,3 +97,11 @@ def test_catalog_launches_registered_runner_and_verifies_bundle(tmp_path, monkey
     assert launch(root, model=model["model_id"], dataset=dataset["dataset_id"], metric="consistency") == output.path
     with pytest.raises(CatalogError, match="mismatched"):
         launch(root, model=model["model_id"], dataset=dataset["dataset_id"], metric="stability")
+    with pytest.raises(CatalogError, match="mismatched parameters"):
+        launch(
+            root,
+            model=model["model_id"],
+            dataset=dataset["dataset_id"],
+            metric="consistency",
+            parameters={"quantile": 0.4},
+        )

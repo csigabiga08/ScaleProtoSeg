@@ -9,17 +9,18 @@ import json
 import os
 import shlex
 import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import urlencode
 
 import pandas as pd
 import streamlit as st
-
 from protocatalog import CatalogError
 from protocatalog import jobs as jobs
 from protocatalog import table as table
 from protocatalog.architectures import ARCHITECTURES
 from protocatalog.cli import archive_measurements
+from protocatalog.datasets import list_datasets
 from protocatalog.measurement import render_measurement, support_table_row
 from protocatalog.models import list_models, model_snapshot, register_model
 
@@ -288,6 +289,52 @@ with aggregate_tab:
         csv_download(pivot, "pivot", "pivot_csv")
 
 with coverage_tab:
+    with st.expander("Run a registered portable consumer"):
+        st.caption(
+            "Submit a registered model runner and dataset to Slurm. Identical submissions are protected "
+            "by a catalog receipt; the runner uses its own environment."
+        )
+        portable_models = {model["model_id"]: model for model in list_models(root) if model.get("runner")}
+        portable_datasets = {dataset["dataset_id"]: dataset for dataset in list_datasets(root)}
+        if not portable_models or not portable_datasets:
+            st.info("Register a dataset and attach a runner to a model using the catalog CLI.")
+        else:
+            portable_model = st.selectbox(
+                "Portable model",
+                list(portable_models),
+                format_func=lambda value: portable_models[value]["name"],
+                key="portable_model",
+            )
+            portable_dataset = st.selectbox(
+                "Portable dataset",
+                list(portable_datasets),
+                format_func=lambda value: (f'{portable_datasets[value]["name"]}/{portable_datasets[value]["version"]}'),
+                key="portable_dataset",
+            )
+            portable_metric = st.text_input("Portable metric", value="consistency", key="portable_metric")
+            portable_parameters = st.text_area("Portable parameters (JSON)", value="{}", key="portable_parameters")
+            portable_python = st.text_input(
+                "Catalog Python executable",
+                value=sys.executable,
+                key="portable_python",
+                help="This runs the catalog launcher. The model's runner specifies its own Python.",
+            )
+            if st.button("Submit portable job", key="portable_submit"):
+                try:
+                    receipt = jobs.submit_portable(
+                        portable_model,
+                        portable_dataset,
+                        portable_metric,
+                        json.loads(portable_parameters),
+                        Path.cwd(),
+                        root,
+                        portable_python,
+                    )
+                except (CatalogError, OSError, ValueError, subprocess.SubprocessError) as error:
+                    st.error(getattr(error, "stderr", None) or str(error))
+                else:
+                    st.success(f"Submitted job {receipt['job_id']} on {receipt['node']}.")
+
     st.caption(
         "Plan an article table by choosing the registered checkpoints, metric, parameters to vary, "
         "and columns to show. A registration fixes its dataset and model metadata; only explicitly "
