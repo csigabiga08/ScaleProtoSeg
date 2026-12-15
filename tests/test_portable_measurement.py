@@ -11,6 +11,7 @@ from PIL import Image
 from portable_model_fixture import FixtureModel
 from protocatalog.datasets import register_dataset
 from protocatalog.runner import launch
+from protometrics import metrics
 from protometrics.datasets import cityscapes_parts, pascal_parts
 
 from segmentation import measure_runner
@@ -81,6 +82,7 @@ def test_portable_consumer_writes_valid_catalog_bundle(
     assert record["protocol"]["implementation"]["protocol_version"] == 2
     assert record["protocol"]["implementation"]["activation"] == "log_similarity_torch"
     assert len(record["protocol"]["implementation"]["source_sha256"]["engine"]) == 64
+    assert record["protocol"]["implementation"]["source_sha256"]["metric"] == sha256_file(metrics.__file__)[0]
     assert record["protocol"]["implementation"]["dataset_adapter"] == f"protometrics.datasets.reference.{adapter}"
     taxonomy = pascal_parts if kind == "pascal" else cityscapes_parts
     assert (

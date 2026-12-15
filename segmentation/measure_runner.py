@@ -9,6 +9,7 @@ from protocatalog.protocol import (
     ImpreciseActivationsRunInput,
     StabilityRunInput,
 )
+from protometrics.metrics import MetricName
 
 from segmentation.measure import run
 
@@ -18,13 +19,13 @@ def main():
     metric = spec["metric"]
     dataset = find_dataset(spec["dataset"], verify=True)
     types = {
-        "consistency": ConsistencyRunInput,
-        "stability": StabilityRunInput,
-        "imprecise_activations": ImpreciseActivationsRunInput,
+        MetricName.CONSISTENCY.value: ConsistencyRunInput,
+        MetricName.STABILITY.value: StabilityRunInput,
+        MetricName.IMPRECISE_ACTIVATIONS.value: ImpreciseActivationsRunInput,
     }
     input_type = types[metric]
     values = dict(model=spec["model"], data_type=dataset["adapter"])
-    if metric != "imprecise_activations":
+    if metric != MetricName.IMPRECISE_ACTIVATIONS:
         values.update(
             official_parts_only=dataset["adapter"] == "cityscapes",
             require_semantic_match=dataset["adapter"] == "pascal",

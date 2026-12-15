@@ -33,6 +33,12 @@ epsilon, interpolation, selected prototype IDs, device placement and evaluation
 mode. There is no grouping API. Model-specific grouping can instead produce the
 `prototype_ids` passed to `measure`.
 
+`measure` accepts a configured, run-specific object implementing the
+`protometrics.interfaces.Metric` hooks, so additional metrics do not require
+changes to the engine. Built-in identifiers are defined by
+`protometrics.metrics.MetricName` and can be resolved to objects with
+`protometrics.metrics.create_metric`. Create a fresh object for each run.
+
 An optional `prototype_activation_batches(x, prototype_ids)` method can yield
 `(ids, maps)` batches in the requested ID order. This avoids materializing all
 full-resolution maps; the ordinary full-map method remains sufficient. The

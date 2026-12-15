@@ -6,6 +6,7 @@ import torch
 from PIL import Image
 from protometrics.datasets.reference import CITY_MAP, PASCAL_MAP, PascalPartDataset
 from protometrics.engine import measure
+from protometrics.metrics import ConsistencyMetric
 from protometrics.options import ExperimentalOptions
 
 from segmentation.analysis.metrics import helpers
@@ -59,11 +60,11 @@ def test_merged_parts_preserve_legacy_independent_centroids(tmp_path, monkeypatc
         merge_left_right_parts=True,
     )
     result = measure(
-        "consistency",
+        ConsistencyMetric(
+            quantile=0.0, experimental=ExperimentalOptions(include_background_centroid=not exclude_background)
+        ),
         Model(),
         dataset,
-        quantile=0.0,
-        experimental=ExperimentalOptions(include_background_centroid=not exclude_background),
     )
     assert legacy[0][2] == result.observations[0]["part_2"] == 1
     assert np.isnan(legacy[0][3]) and result.observations[0]["part_3"] is None
