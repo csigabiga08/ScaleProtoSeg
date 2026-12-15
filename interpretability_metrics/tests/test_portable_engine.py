@@ -1,7 +1,6 @@
 import numpy as np
 import pytest
 import torch
-
 from protometrics.engine import measure
 from protometrics.interfaces import Sample
 
@@ -83,3 +82,6 @@ def test_rejects_batched_model_that_omits_requested_prototypes():
 
     with pytest.raises(ValueError, match="cover selected prototype IDs"):
         measure("consistency", IncompleteModel(), ToyDataset())
+
+    with pytest.raises(ValueError, match="Invalid metric parameters"):
+        measure("stability", ToyModel(), ToyDataset(), std_dev=float("nan"))

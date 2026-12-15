@@ -1,9 +1,9 @@
 import numpy as np
 import torch
 from PIL import Image
-
 from protometrics.engine import measure
 from protometrics.interfaces import Sample
+
 from segmentation.analysis.metrics import helpers, imprecise_activations
 from segmentation.measure import ActivationAdapter
 

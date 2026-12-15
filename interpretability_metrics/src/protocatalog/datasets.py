@@ -7,10 +7,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field
-
 from protocatalog import CatalogError, resolve_catalog_root, sha256_file
 from protometrics.schema import Artifact, Text
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class DatasetRegistration(BaseModel):

@@ -36,6 +36,8 @@ def launch(root, *, model, dataset, metric, parameters=None, timeout=None):
         )
         response = json.loads(result.stdout.strip().splitlines()[-1])
         bundle = Path(response["bundle"]).resolve()
+    except subprocess.CalledProcessError as error:
+        raise CatalogError(f"Runner exited with status {error.returncode}: {error.stderr[-2000:]}") from error
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError) as error:
         raise CatalogError(f"Runner failed or returned an invalid response: {error}") from error
     if bundle.parent != root / "measurements":

@@ -1,5 +1,9 @@
 # Analysis: interpretability metrics
 
+For the portable metrics package, revised defaults and catalog-launched runner,
+see [`interpretability_metrics/README.md`](../../interpretability_metrics/README.md).
+The Hydra commands below retain the historical experimental behavior.
+
 ## Native consistency and stability measurements
 
 Consistency, stability, and imprecise activations use the shared metric catalog
@@ -58,9 +62,9 @@ Observations use stable sample/class/prototype/repetition keys; blank
 consistency part values mean unavailable, while zero means an observed miss.
 Stability stores clean and noisy part vectors rather than derived equality flags.
 A sample is contributing if it appears in `observations.csv`; `population` only
-counts candidates, contributing samples and observations. There
-is no schema or protocol version: a changed metric definition must be added behind a
-new flag. Repeated configurations are separate measurements.
+counts candidates, contributing samples and observations. Historical runs lack
+an explicit protocol version; portable runs record their implementation version
+and source fingerprints. Repeated configurations are separate measurements.
 
 Complete consistency runs automatically generate part-support counts from the
 observations already in memory. Summary failure warns without changing a

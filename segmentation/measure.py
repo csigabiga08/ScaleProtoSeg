@@ -6,20 +6,20 @@ from importlib.metadata import version
 from pathlib import Path
 
 import torch
-
-from find_nearest import to_normalized_tensor
+from protocatalog.datasets import find_dataset
 from protometrics import engine, equivariance, part_activations
 from protometrics.datasets.reference import ReferencePartDataset
 from protometrics.engine import ExperimentalOptions, measure
+
+from find_nearest import to_normalized_tensor
 from segmentation.analysis.metrics.helpers import EvaluationContext, proto_filter
 from segmentation.analysis.metrics.protocol import (
     ConsistencyRunInput,
     ImpreciseActivationsRunInput,
     StabilityRunInput,
 )
-from segmentation.catalog.output import MetricOutput
 from segmentation.catalog import sha256_file
-from protocatalog.datasets import find_dataset
+from segmentation.catalog.output import MetricOutput
 from segmentation.checkpoints import load_model_checkpoint
 from segmentation.constants import PASCAL_FILTER_CLASS
 from segmentation.data.pascal_parts import left_right_part_groups
@@ -94,6 +94,10 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
         **run_input.model_dump(exclude={"model", "grouping_model", "data_type"}),
     )
     try:
+        if run_input.registration.get("runner"):
+            execution = output.result.execution.model_dump()
+            execution["runner"] = run_input.registration["runner"]
+            output.update_metadata(execution=execution)
         model = load_model_checkpoint(run_input.resolved_checkpoint_path).to(device)
         model.eval()
         protocol["implementation"]["epsilon"] = float(model.epsilon)
