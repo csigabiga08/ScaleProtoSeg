@@ -8,7 +8,8 @@ from pathlib import Path
 import torch
 from protocatalog.datasets import find_dataset
 from protometrics import engine, equivariance, part_activations
-from protometrics.datasets.reference import ReferencePartDataset
+from protometrics.datasets import cityscapes_parts, pascal_parts
+from protometrics.datasets.reference import CityscapesPartDataset, PascalPartDataset
 from protometrics.engine import ExperimentalOptions, measure
 
 from find_nearest import to_normalized_tensor
@@ -50,6 +51,10 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
     context = EvaluationContext.for_dataset(run_input.data_type)
     labels = {key + 1: label for key, label in context.class_labels.items()}
     is_part_metric = metric != "imprecise_activations"
+    dataset_class, taxonomy = {
+        "pascal": (PascalPartDataset, pascal_parts),
+        "cityscapes": (CityscapesPartDataset, cityscapes_parts),
+    }[run_input.data_type]
     if is_part_metric:
         columns = [
             f"{prefix}part_{part}"
@@ -101,7 +106,7 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
         model = load_model_checkpoint(run_input.resolved_checkpoint_path).to(device)
         model.eval()
         protocol["implementation"]["epsilon"] = float(model.epsilon)
-        protocol["implementation"]["dataset_adapter"] = "protometrics.datasets.reference.ReferencePartDataset"
+        protocol["implementation"]["dataset_adapter"] = f"{dataset_class.__module__}.{dataset_class.__qualname__}"
         protocol["implementation"]["part_merging"] = (
             "centroid_presence_or" if getattr(run_input, "merge_left_right_parts", False) else "none"
         )
@@ -109,7 +114,8 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
             "engine": sha256_file(Path(engine.__file__))[0],
             "threshold": sha256_file(Path(equivariance.__file__))[0],
             "part_scoring": sha256_file(Path(part_activations.__file__))[0],
-            "dataset_adapter": sha256_file(Path(inspect.getfile(ReferencePartDataset)))[0],
+            "dataset_adapter": sha256_file(Path(inspect.getfile(dataset_class)))[0],
+            "dataset_taxonomy": sha256_file(Path(taxonomy.__file__))[0],
             "model_activation": sha256_file(Path(inspect.getfile(aligned_activations)))[0],
         }
         output.update_metadata(protocol=protocol)
@@ -143,9 +149,8 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
             require_semantic_match=getattr(run_input, "require_semantic_match", True),
             include_background_centroid=not getattr(run_input, "exclude_background_centroid", True),
         )
-        dataset = ReferencePartDataset(
+        dataset = dataset_class(
             registration["root"] if registration else data_path[run_input.data_type],
-            run_input.data_type,
             to_normalized_tensor,
             experimental=experimental,
             merge_left_right=getattr(run_input, "merge_left_right_parts", False),

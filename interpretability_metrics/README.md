@@ -49,9 +49,10 @@ class-local. For merged part labels, adapters may provide canonical-keyed
 `part_centroids` and optional legacy `background_part_centroids`; this preserves
 independently computed source-part centroids even when left/right masks touch.
 
-`protometrics.datasets.reference.ReferencePartDataset` reads the existing
-preprocessed Pascal/Cityscapes directory layout and takes the model's
-preprocessing function. The default revised protocol filters unofficial
+`protometrics.datasets.reference.PascalPartDataset` and `CityscapesPartDataset`
+read the existing preprocessed directory layout and take the model's
+preprocessing function. `ReferencePartDataset(root, kind, preprocess, ...)`
+remains available as a compatibility factory. The default revised protocol filters unofficial
 Cityscapes parts, requires Pascal semantic agreement and excludes background
 centroids. Pascal left/right merging is an adapter option. Temporary
 `ExperimentalOptions` can reproduce original filtering and centroid settings;

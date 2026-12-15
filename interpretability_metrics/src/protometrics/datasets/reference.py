@@ -1,6 +1,7 @@
 """Reference adapters for preprocessed Pascal and Cityscapes validation data."""
 
 import json
+from abc import ABC, abstractmethod
 from pathlib import Path
 
 import cv2
@@ -89,8 +90,8 @@ CITY_MAP = {
 PASCAL_MAP = {255: 0, **{i: i + 1 for i in range(21)}}
 
 
-class ReferencePartDataset:
-    """Read the repository's preprocessed images, semantics and panoptic parts.
+class ReferencePartDatasetBase(ABC):
+    """Read the shared preprocessed images, semantics and panoptic parts layout.
 
     ``preprocess`` must preserve spatial alignment and return a [C,H,W] tensor.
     Missing part files produce ``parts=None`` so semantic-only metrics can run.
@@ -99,26 +100,29 @@ class ReferencePartDataset:
     def __init__(
         self,
         root,
-        kind,
         preprocess,
         *,
         split="val",
         experimental=ExperimentalOptions(),
         merge_left_right=False,
     ):
-        if kind not in ("pascal", "cityscapes"):
-            raise ValueError(f"Unknown reference dataset: {kind}")
-        if merge_left_right and kind != "pascal":
-            raise ValueError("Left/right merging is only defined for Pascal")
-        self.root, self.kind, self.preprocess, self.split = Path(root), kind, preprocess, split
+        self.root, self.preprocess, self.split = Path(root), preprocess, split
         self.official_parts = experimental.official_parts_only
         self.semantic_match = experimental.require_semantic_match
         self.merge_left_right = merge_left_right
-        self.class_labels = dict(enumerate(PASCAL_LABELS if kind == "pascal" else CITY_LABELS, 1))
-        self.semantic_ids = PASCAL_MAP if kind == "pascal" else CITY_MAP
-        self.max_parts = 24 if kind == "pascal" else 5
+        self.class_labels = dict(enumerate(self.labels, 1))
         with (self.root / "all_images.json").open(encoding="utf-8") as stream:
             self.sample_ids = json.load(stream)[split]
+
+    def _load_sids(self, sample_id, semantic):
+        sids = np.load(self.root / "annotations_SIDS" / self.split / f"{sample_id}.npy")
+        if sids.shape != semantic.shape:
+            raise ValueError(f"SID and semantic annotation sizes differ for {sample_id}")
+        return sids
+
+    @abstractmethod
+    def _prepare_parts(self, sample_id, semantic, mapped, parts):
+        """Return the parts and optional foreground/background centroid maps."""
 
     def __iter__(self):
         for sample_id in self.sample_ids:
@@ -137,32 +141,72 @@ class ReferencePartDataset:
             if parts is not None:
                 if parts.shape != semantic.shape:
                     raise ValueError(f"Part and semantic annotation sizes differ for {sample_id}")
-                if (self.kind == "cityscapes" and self.official_parts) or (
-                    self.kind == "pascal" and self.semantic_match
-                ):
-                    sids = np.load(self.root / "annotations_SIDS" / self.split / f"{sample_id}.npy")
-                    if sids.shape != semantic.shape:
-                        raise ValueError(f"SID and semantic annotation sizes differ for {sample_id}")
-                    if self.kind == "cityscapes":
-                        parts = filter_official_parts(sids, parts)
-                    else:
-                        valid = (sids == semantic) & (sids >= 1) & (sids <= 20) & (parts > 0)
-                        parts = np.where(valid, parts, 0)
-                if self.merge_left_right:
-                    part_centroids = {}
-                    background_centroids = {}
-                    for class_id, label in self.class_labels.items():
-                        reverse = {right: left for left, right in PASCAL_LEFT_RIGHT_PAIRS.get(label, ())}
-                        for part_id in np.unique(parts[mapped == class_id]):
-                            if part_id <= 0:
-                                continue
-                            binary = ((mapped == class_id) & (parts == part_id)).astype(np.uint8)
-                            _, _, _, points = cv2.connectedComponentsWithStats(binary, 8, cv2.CV_32S)
-                            key = (class_id, reverse.get(part_id, int(part_id)))
-                            part_centroids.setdefault(key, []).extend(np.round(points[1:]).astype(int))
-                            background_centroids.setdefault(key, []).extend(np.round(points[:1]).astype(int))
+                parts, part_centroids, background_centroids = self._prepare_parts(sample_id, semantic, mapped, parts)
             with Image.open(self.root / "img_with_margin_0" / self.split / f"{sample_id}.png") as source:
                 image = self.preprocess(source.convert("RGB"))
             if tuple(image.shape[-2:]) != semantic.shape:
                 raise ValueError(f"Preprocessing must preserve annotation alignment for {sample_id}")
             yield Sample(str(sample_id), image, mapped, parts, part_centroids, background_centroids)
+
+
+class PascalPartDataset(ReferencePartDatasetBase):
+    """Reference Pascal VOC part annotations with optional left/right merging."""
+
+    kind = "pascal"
+    labels = PASCAL_LABELS
+    semantic_ids = PASCAL_MAP
+    max_parts = 24
+
+    def __init__(self, root, preprocess, *, split="val", experimental=ExperimentalOptions(), merge_left_right=False):
+        super().__init__(root, preprocess, split=split, experimental=experimental, merge_left_right=merge_left_right)
+
+    def _prepare_parts(self, sample_id, semantic, mapped, parts):
+        if self.semantic_match:
+            sids = self._load_sids(sample_id, semantic)
+            valid = (sids == semantic) & (sids >= 1) & (sids <= 20) & (parts > 0)
+            parts = np.where(valid, parts, 0)
+        if not self.merge_left_right:
+            return parts, None, None
+        part_centroids, background_centroids = {}, {}
+        for class_id, label in self.class_labels.items():
+            reverse = {right: left for left, right in PASCAL_LEFT_RIGHT_PAIRS.get(label, ())}
+            for part_id in np.unique(parts[mapped == class_id]):
+                if part_id <= 0:
+                    continue
+                binary = ((mapped == class_id) & (parts == part_id)).astype(np.uint8)
+                _, _, _, points = cv2.connectedComponentsWithStats(binary, 8, cv2.CV_32S)
+                key = (class_id, reverse.get(part_id, int(part_id)))
+                part_centroids.setdefault(key, []).extend(np.round(points[1:]).astype(int))
+                background_centroids.setdefault(key, []).extend(np.round(points[:1]).astype(int))
+        return parts, part_centroids, background_centroids
+
+
+class CityscapesPartDataset(ReferencePartDatasetBase):
+    """Reference Cityscapes part annotations using the official taxonomy."""
+
+    kind = "cityscapes"
+    labels = CITY_LABELS
+    semantic_ids = CITY_MAP
+    max_parts = 5
+
+    def __init__(self, root, preprocess, *, split="val", experimental=ExperimentalOptions(), merge_left_right=False):
+        if merge_left_right:
+            raise ValueError("Left/right merging is only defined for Pascal")
+        super().__init__(root, preprocess, split=split, experimental=experimental, merge_left_right=merge_left_right)
+
+    def _prepare_parts(self, sample_id, semantic, mapped, parts):
+        if self.official_parts:
+            parts = filter_official_parts(self._load_sids(sample_id, semantic), parts)
+        return parts, None, None
+
+
+def ReferencePartDataset(
+    root, kind, preprocess, *, split="val", experimental=ExperimentalOptions(), merge_left_right=False
+):
+    """Construct a reference adapter using the original dataset-kind interface."""
+    adapters = {"pascal": PascalPartDataset, "cityscapes": CityscapesPartDataset}
+    try:
+        adapter = adapters[kind]
+    except KeyError as error:
+        raise ValueError(f"Unknown reference dataset: {kind}") from error
+    return adapter(root, preprocess, split=split, experimental=experimental, merge_left_right=merge_left_right)
