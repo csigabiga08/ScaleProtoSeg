@@ -321,11 +321,11 @@ class PPNetMultiScale(nn.Module):
         distances = self._scale_l2_convolution(conv_features)
         return distances
 
-    def prototype_activations(self, x: torch.Tensor, *, epsilon=None, numpy_log=False) -> torch.Tensor:
+    def prototype_activations(self, x: torch.Tensor, *, epsilon=None) -> torch.Tensor:
         from segmentation.model.measurement import aligned_activations
 
         return aligned_activations(
-            self.prototype_distances(x), x.shape[-2:], self.epsilon if epsilon is None else epsilon, numpy_log=numpy_log
+            self.prototype_distances(x), x.shape[-2:], self.epsilon if epsilon is None else epsilon
         )
 
     def distance_2_similarity(self, distances: torch.Tensor) -> torch.Tensor:

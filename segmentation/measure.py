@@ -7,9 +7,12 @@ from pathlib import Path
 
 import torch
 from protocatalog.datasets import find_dataset
-from protometrics import engine, equivariance, part_activations
-from protometrics.datasets.reference import ReferencePartDataset
-from protometrics.engine import ExperimentalOptions, measure
+from protometrics import engine, equivariance, metrics, part_activations
+from protometrics.datasets import cityscapes_parts, pascal_parts
+from protometrics.datasets.reference import CityscapesPartDataset, PascalPartDataset
+from protometrics.engine import measure
+from protometrics.metrics import MetricName
+from protometrics.options import ExperimentalOptions
 
 from find_nearest import to_normalized_tensor
 from segmentation.analysis.metrics.helpers import EvaluationContext, proto_filter
@@ -28,23 +31,20 @@ from settings import data_path
 
 
 class ActivationAdapter:
-    """Keep the original NumPy log convention for part-based measurements."""
+    """Provide bounded batches of aligned model activations."""
 
-    def __init__(self, model, *, numpy_log):
+    def __init__(self, model):
         self.model = model
-        self.numpy_log = numpy_log
         self.prototype_class_identity = model.prototype_class_identity
 
     def prototype_activations(self, image):
-        return self.model.prototype_activations(image, numpy_log=self.numpy_log)
+        return self.model.prototype_activations(image)
 
     def prototype_activation_batches(self, image, prototype_ids):
         distances = self.model.prototype_distances(image)
         for start in range(0, len(prototype_ids), 8):
             ids = prototype_ids[start : start + 8]
-            yield ids, aligned_activations(
-                distances[:, ids], image.shape[-2:], self.model.epsilon, numpy_log=self.numpy_log
-            )
+            yield ids, aligned_activations(distances[:, ids], image.shape[-2:], self.model.epsilon)
 
 
 def run(run_input, metric, *, device=None, dataset_reference=None):
@@ -52,11 +52,15 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     context = EvaluationContext.for_dataset(run_input.data_type)
     labels = {key + 1: label for key, label in context.class_labels.items()}
-    is_part_metric = metric != "imprecise_activations"
+    is_part_metric = metric != MetricName.IMPRECISE_ACTIVATIONS
+    dataset_class, taxonomy = {
+        "pascal": (PascalPartDataset, pascal_parts),
+        "cityscapes": (CityscapesPartDataset, cityscapes_parts),
+    }[run_input.data_type]
     if is_part_metric:
         columns = [
             f"{prefix}part_{part}"
-            for prefix in (("", "noisy_") if metric == "stability" else ("",))
+            for prefix in (("", "noisy_") if metric == MetricName.STABILITY else ("",))
             for part in range(context.max_parts + 1)
         ]
         kwargs = dict(
@@ -66,7 +70,7 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
             observation_columns=columns,
             left_right_part_groups=left_right_part_groups() if run_input.merge_left_right_parts else None,
         )
-        if metric == "consistency":
+        if metric == MetricName.CONSISTENCY:
             kwargs["excluded_evaluation_class_ids"] = list(context.excluded_classes)
         protocol = run_input.to_protocol(**kwargs)
     else:
@@ -77,8 +81,8 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
     protocol["implementation"] = {
         "distribution": "prototype-interpretability-metrics",
         "version": version("prototype-interpretability-metrics"),
-        "protocol_version": 1,
-        "activation": "log_similarity_numpy" if is_part_metric else "log_similarity_torch",
+        "protocol_version": 2,
+        "activation": "log_similarity_torch",
         "alignment": "opencv_nearest",
     }
     parameters = run_input.model_dump(exclude={"model", "grouping_model", "data_type"})
@@ -104,15 +108,17 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
         model = load_model_checkpoint(run_input.resolved_checkpoint_path).to(device)
         model.eval()
         protocol["implementation"]["epsilon"] = float(model.epsilon)
-        protocol["implementation"]["dataset_adapter"] = "protometrics.datasets.reference.ReferencePartDataset"
+        protocol["implementation"]["dataset_adapter"] = f"{dataset_class.__module__}.{dataset_class.__qualname__}"
         protocol["implementation"]["part_merging"] = (
             "centroid_presence_or" if getattr(run_input, "merge_left_right_parts", False) else "none"
         )
         protocol["implementation"]["source_sha256"] = {
             "engine": sha256_file(Path(engine.__file__))[0],
+            "metric": sha256_file(Path(metrics.__file__))[0],
             "threshold": sha256_file(Path(equivariance.__file__))[0],
             "part_scoring": sha256_file(Path(part_activations.__file__))[0],
-            "dataset_adapter": sha256_file(Path(inspect.getfile(ReferencePartDataset)))[0],
+            "dataset_adapter": sha256_file(Path(inspect.getfile(dataset_class)))[0],
+            "dataset_taxonomy": sha256_file(Path(taxonomy.__file__))[0],
             "model_activation": sha256_file(Path(inspect.getfile(aligned_activations)))[0],
         }
         output.update_metadata(protocol=protocol)
@@ -127,7 +133,7 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
                 raise ValueError("The registered grouping model has no group projection")
             grouping.eval()
             selected = proto_filter(grouping)
-        elif metric == "consistency" and hasattr(model, "group_projection"):
+        elif metric == MetricName.CONSISTENCY and hasattr(model, "group_projection"):
             output.register_input("group_checkpoint", run_input.resolved_checkpoint_path)
             selected = proto_filter(model)
         registration = find_dataset(dataset_reference, verify=True) if dataset_reference else None
@@ -146,27 +152,29 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
             require_semantic_match=getattr(run_input, "require_semantic_match", True),
             include_background_centroid=not getattr(run_input, "exclude_background_centroid", True),
         )
-        dataset = ReferencePartDataset(
+        dataset = dataset_class(
             registration["root"] if registration else data_path[run_input.data_type],
-            run_input.data_type,
             to_normalized_tensor,
             experimental=experimental,
             merge_left_right=getattr(run_input, "merge_left_right_parts", False),
         )
-        result = measure(
+        metric_implementation = metrics.create_metric(
             metric,
-            ActivationAdapter(model, numpy_log=is_part_metric),
-            dataset,
-            device=device,
-            prototype_ids=selected,
-            excluded_class_ids=(
-                PASCAL_FILTER_CLASS if metric == "consistency" and run_input.data_type == "pascal" else ()
-            ),
             quantile=getattr(run_input, "quantile", 0.8),
             threshold=getattr(run_input, "threshold", 0.8),
             std_dev=getattr(run_input, "std_dev", 0.2),
             seed=getattr(run_input, "seed", 0),
             experimental=experimental,
+        )
+        result = measure(
+            metric_implementation,
+            ActivationAdapter(model),
+            dataset,
+            device=device,
+            prototype_ids=selected,
+            excluded_class_ids=(
+                PASCAL_FILTER_CLASS if metric == MetricName.CONSISTENCY and run_input.data_type == "pascal" else ()
+            ),
         )
         output.set_candidates(dataset.sample_ids)
         output.set_selected_prototype_ids(result.selected_prototype_ids)
@@ -182,7 +190,7 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("metric", choices=("consistency", "stability", "imprecise_activations"))
+    parser.add_argument("metric", choices=[metric.value for metric in MetricName])
     parser.add_argument("--model", required=True)
     parser.add_argument("--grouping-model")
     parser.add_argument("--data-type", choices=("pascal", "cityscapes"), required=True)
@@ -195,7 +203,7 @@ def main():
     parser.add_argument("--merge-left-right-parts", action="store_true")
     args = parser.parse_args()
     common = dict(model=args.model, grouping_model=args.grouping_model, data_type=args.data_type)
-    if args.metric == "imprecise_activations":
+    if args.metric == MetricName.IMPRECISE_ACTIVATIONS:
         run_input = ImpreciseActivationsRunInput(**common)
     else:
         common.update(
@@ -207,7 +215,7 @@ def main():
         )
         run_input = (
             ConsistencyRunInput(**common, threshold=args.threshold)
-            if args.metric == "consistency"
+            if args.metric == MetricName.CONSISTENCY
             else StabilityRunInput(**common, std_dev=args.std_dev, seed=args.seed)
         )
     print(run(run_input, args.metric, device=args.device, dataset_reference=args.dataset))

@@ -33,11 +33,19 @@ epsilon, interpolation, selected prototype IDs, device placement and evaluation
 mode. There is no grouping API. Model-specific grouping can instead produce the
 `prototype_ids` passed to `measure`.
 
+`measure` accepts a configured, run-specific object implementing the
+`protometrics.interfaces.Metric` hooks, so additional metrics do not require
+changes to the engine. Built-in identifiers are defined by
+`protometrics.metrics.MetricName` and can be resolved to objects with
+`protometrics.metrics.create_metric`. Create a fresh object for each run.
+
 An optional `prototype_activation_batches(x, prototype_ids)` method can yield
 `(ids, maps)` batches in the requested ID order. This avoids materializing all
 full-resolution maps; the ordinary full-map method remains sufficient. The
 ScaleProtoSeg consumer uses batches of eight with the existing logarithmic
-similarity and nearest-neighbor interpolation.
+similarity computed with PyTorch and nearest-neighbor interpolation. Protocol
+version 2 uses PyTorch for all metrics; version 1 used NumPy for part metrics.
+Floating-point differences can change part hits near an activation quantile.
 
 `PartDataset` provides one-based class labels, `max_parts`, `sample_ids`, and
 iterable `Sample` objects. Each sample has an ID, a preprocessed `[C,H,W]`
@@ -47,11 +55,11 @@ class-local. For merged part labels, adapters may provide canonical-keyed
 `part_centroids` and optional legacy `background_part_centroids`; this preserves
 independently computed source-part centroids even when left/right masks touch.
 
-`protometrics.datasets.reference.ReferencePartDataset` reads the existing
-preprocessed Pascal/Cityscapes directory layout and takes the model's
-preprocessing function. The default revised protocol filters unofficial
-Cityscapes parts, requires Pascal semantic agreement and excludes background
-centroids. Pascal left/right merging is an adapter option. Temporary
+`protometrics.datasets.reference.PascalPartDataset` and `CityscapesPartDataset`
+read the existing preprocessed directory layout and take the model's
+preprocessing function. The default revised protocol filters unofficial Cityscapes
+parts, requires Pascal semantic agreement and excludes background centroids.
+Pascal left/right merging is an adapter option. Temporary
 `ExperimentalOptions` can reproduce original filtering and centroid settings;
 do not treat different options as comparable measurements.
 

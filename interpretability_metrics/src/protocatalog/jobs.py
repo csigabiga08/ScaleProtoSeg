@@ -21,13 +21,14 @@ from protocatalog.protocol import (
     ImpreciseActivationsRunInput,
     StabilityRunInput,
 )
+from protometrics.metrics import MetricName
 from pydantic import ValidationError
 
 PROTOTYPE_PATH = "model.inputs.prototype_checkpoint.path"
 RUN_INPUTS = {
-    "consistency": ConsistencyRunInput,
-    "stability": StabilityRunInput,
-    "imprecise_activations": ImpreciseActivationsRunInput,
+    MetricName.CONSISTENCY.value: ConsistencyRunInput,
+    MetricName.STABILITY.value: StabilityRunInput,
+    MetricName.IMPRECISE_ACTIVATIONS.value: ImpreciseActivationsRunInput,
 }
 BOOLEAN_PARAMETERS = {
     "official_parts_only",
@@ -238,7 +239,7 @@ def measurement_arguments(configuration, frame, root=None):
         value = getattr(run_input, parameter, None)
         if value is not None and not 0 <= value <= 1:
             raise ValueError(f"{parameter} must be between 0 and 1.")
-    if metric == "stability" and run_input.std_dev < 0:
+    if metric == MetricName.STABILITY and run_input.std_dev < 0:
         raise ValueError("std_dev must be nonnegative.")
     return [metric] + [
         f"{key}={json.dumps(value)}" for key, value in run_input.model_dump().items() if value is not None

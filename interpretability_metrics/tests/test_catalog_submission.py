@@ -10,6 +10,23 @@ from protocatalog.models import register_model, set_runner
 from protocatalog.runner import launch
 
 
+def test_catalog_jobs_import_without_metric_dependencies():
+    code = """
+import sys
+
+class BlockMetricDependencies:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split('.')[0] in {'torch', 'cv2'}:
+            raise ModuleNotFoundError(fullname)
+        return None
+
+sys.meta_path.insert(0, BlockMetricDependencies())
+from protocatalog import jobs
+assert 'consistency' in jobs.RUN_INPUTS
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
 @pytest.fixture
 def registered(tmp_path):
     root = tmp_path / "catalog"
