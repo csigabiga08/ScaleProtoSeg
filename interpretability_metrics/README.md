@@ -37,7 +37,9 @@ An optional `prototype_activation_batches(x, prototype_ids)` method can yield
 `(ids, maps)` batches in the requested ID order. This avoids materializing all
 full-resolution maps; the ordinary full-map method remains sufficient. The
 ScaleProtoSeg consumer uses batches of eight with the existing logarithmic
-similarity and nearest-neighbor interpolation.
+similarity computed with PyTorch and nearest-neighbor interpolation. Protocol
+version 2 uses PyTorch for all metrics; version 1 used NumPy for part metrics.
+Floating-point differences can change part hits near an activation quantile.
 
 `PartDataset` provides one-based class labels, `max_parts`, `sample_ids`, and
 iterable `Sample` objects. Each sample has an ID, a preprocessed `[C,H,W]`

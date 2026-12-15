@@ -66,7 +66,8 @@ def test_portable_consumer_writes_valid_catalog_bundle(tmp_path, monkeypatch):
     path = run(run_input, "consistency", device="cpu", dataset_reference=dataset["dataset_id"])
     record, rows = load_observations(path)
     assert record["status"] == "complete"
-    assert record["protocol"]["implementation"]["protocol_version"] == 1
+    assert record["protocol"]["implementation"]["protocol_version"] == 2
+    assert record["protocol"]["implementation"]["activation"] == "log_similarity_torch"
     assert len(record["protocol"]["implementation"]["source_sha256"]["engine"]) == 64
     assert record["protocol"]["parts"]["require_semantic_match"]
     assert record["dataset"]["registration_id"] == dataset["dataset_id"]

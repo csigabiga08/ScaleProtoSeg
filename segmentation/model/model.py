@@ -275,11 +275,11 @@ class PPNet(nn.Module):
         distances = self._l2_convolution(conv_features)
         return distances
 
-    def prototype_activations(self, x, *, epsilon=None, numpy_log=False):
+    def prototype_activations(self, x, *, epsilon=None):
         from segmentation.model.measurement import aligned_activations
 
         return aligned_activations(
-            self.prototype_distances(x), x.shape[-2:], self.epsilon if epsilon is None else epsilon, numpy_log=numpy_log
+            self.prototype_distances(x), x.shape[-2:], self.epsilon if epsilon is None else epsilon
         )
 
     def distance_2_similarity(self, distances):

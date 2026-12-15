@@ -28,23 +28,20 @@ from settings import data_path
 
 
 class ActivationAdapter:
-    """Keep the original NumPy log convention for part-based measurements."""
+    """Provide bounded batches of aligned model activations."""
 
-    def __init__(self, model, *, numpy_log):
+    def __init__(self, model):
         self.model = model
-        self.numpy_log = numpy_log
         self.prototype_class_identity = model.prototype_class_identity
 
     def prototype_activations(self, image):
-        return self.model.prototype_activations(image, numpy_log=self.numpy_log)
+        return self.model.prototype_activations(image)
 
     def prototype_activation_batches(self, image, prototype_ids):
         distances = self.model.prototype_distances(image)
         for start in range(0, len(prototype_ids), 8):
             ids = prototype_ids[start : start + 8]
-            yield ids, aligned_activations(
-                distances[:, ids], image.shape[-2:], self.model.epsilon, numpy_log=self.numpy_log
-            )
+            yield ids, aligned_activations(distances[:, ids], image.shape[-2:], self.model.epsilon)
 
 
 def run(run_input, metric, *, device=None, dataset_reference=None):
@@ -77,8 +74,8 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
     protocol["implementation"] = {
         "distribution": "prototype-interpretability-metrics",
         "version": version("prototype-interpretability-metrics"),
-        "protocol_version": 1,
-        "activation": "log_similarity_numpy" if is_part_metric else "log_similarity_torch",
+        "protocol_version": 2,
+        "activation": "log_similarity_torch",
         "alignment": "opencv_nearest",
     }
     parameters = run_input.model_dump(exclude={"model", "grouping_model", "data_type"})
@@ -155,7 +152,7 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
         )
         result = measure(
             metric,
-            ActivationAdapter(model, numpy_log=is_part_metric),
+            ActivationAdapter(model),
             dataset,
             device=device,
             prototype_ids=selected,
