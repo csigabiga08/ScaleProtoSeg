@@ -1,26 +1,26 @@
 """Check stability centroid selection and CLI routing without a GPU."""
 
-import os
-import json
 import csv
 import inspect
-from functools import partial
-from pathlib import Path
+import json
+import os
 import tempfile
 import unittest
+from functools import partial
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from hydra import compose, initialize_config_dir
-from hydra.errors import ConfigCompositionException
 import numpy as np
 import torch
+from hydra import compose, initialize_config_dir
+from hydra.errors import ConfigCompositionException
 from PIL import Image
 from pydantic import ValidationError
+from registry_fixtures import registered_input
 
 from segmentation import constants
 from segmentation.analysis.metrics import helpers, pipeline, stability
-from segmentation.analysis.metrics.protocol import StabilityRunInput
-from registry_fixtures import registered_input
+from segmentation.analysis.metrics.protocol import StabilityRunSpec
 
 part_intersect = partial(helpers.part_intersect, max_parts=constants.MAX_PARTS_PASCAL, missing_parts_nan=False)
 
@@ -33,7 +33,7 @@ def latest_record(root):
 class StabilityPartsTests(unittest.TestCase):
     def test_stability_serializer_preserves_existing_protocol_and_columns(self):
         run = registered_input(
-            StabilityRunInput,
+            StabilityRunSpec,
             model_name="model",
             training_phase="push",
             data_type="pascal",
@@ -116,9 +116,9 @@ class StabilityPartsTests(unittest.TestCase):
                 stability._run_config(config)
 
         run_input = runner.call_args.args[0]
-        self.assertIsInstance(run_input, StabilityRunInput)
+        self.assertIsInstance(run_input, StabilityRunSpec)
         self.assertEqual(run_input.model, "test-model")
-        self.assertEqual(run_input.data_type, "pascal")
+        self.assertEqual(run_input.dataset_kind, "pascal")
         self.assertEqual(run_input.std_dev, 0.35)
         self.assertEqual(run_input.seed, 41)
         self.assertTrue(run_input.merge_left_right_parts)
@@ -182,7 +182,7 @@ class StabilityPartsTests(unittest.TestCase):
         )
         with self.assertRaises(ValidationError):
             registered_input(
-                StabilityRunInput,
+                StabilityRunSpec,
                 model_name="model",
                 training_phase="push",
                 data_type="pascal",
@@ -299,7 +299,7 @@ class StabilityPartsTests(unittest.TestCase):
             checkpoint = root / "model" / "checkpoints" / "nopush_best.pth"
             with patch.dict(os.environ, {"MEASUREMENT_CATALOG_ROOT": str(catalog_root)}):
                 run_input = registered_input(
-                    StabilityRunInput,
+                    StabilityRunSpec,
                     model_name="model",
                     training_phase="nopush",
                     data_type="pascal",

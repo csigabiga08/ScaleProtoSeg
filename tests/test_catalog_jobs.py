@@ -12,8 +12,7 @@ import pandas as pd
 
 from segmentation.catalog import jobs as jobs
 from segmentation.catalog import table as table
-from segmentation.catalog.models import model_snapshot
-from segmentation.catalog.models import register_model
+from segmentation.catalog.models import model_snapshot, register_model
 
 
 class CatalogJobsTest(unittest.TestCase):
@@ -87,7 +86,7 @@ class CatalogJobsTest(unittest.TestCase):
         self.configuration["parameters.official_parts_only"] = "true"
 
     def test_planner_infers_exact_checkpoint_and_keeps_hydra_values_quoted(self):
-        arguments = jobs.measurement_arguments(self.configuration, self.frame)
+        arguments = jobs.metric_job_arguments(self.configuration, self.frame)
         self.assertEqual(arguments[0], "consistency")
         overrides = {key: json.loads(value) for key, value in (arg.split("=", 1) for arg in arguments[1:])}
         self.assertEqual(overrides["model"], self.main_registration["model_id"])
@@ -99,9 +98,9 @@ class CatalogJobsTest(unittest.TestCase):
     def test_planner_rejects_raw_paths_and_unregistered_legacy_inputs(self):
         explicit = {**self.configuration, jobs.PROTOTYPE_PATH: str(self.checkpoint)}
         with self.assertRaisesRegex(ValueError, "cannot be set"):
-            jobs.measurement_arguments(explicit, self.frame)
+            jobs.metric_job_arguments(explicit, self.frame)
         with self.assertRaisesRegex(ValueError, "registered model"):
-            jobs.measurement_arguments(
+            jobs.metric_job_arguments(
                 {**self.configuration, "model.registration_id": table.MISSING},
                 self.frame,
             )
@@ -120,7 +119,7 @@ class CatalogJobsTest(unittest.TestCase):
         )
         for overrides in invalid:
             with self.subTest(overrides=overrides), self.assertRaises(ValueError):
-                jobs.measurement_arguments(
+                jobs.metric_job_arguments(
                     {**self.configuration, **overrides},
                     self.frame,
                 )
@@ -128,20 +127,20 @@ class CatalogJobsTest(unittest.TestCase):
     def test_stability_uses_its_checkpoint_option_and_does_not_ignore_threshold(self):
         config = {**self.configuration, "metric": "stability"}
         config.update({"parameters.threshold": table.MISSING, "parameters.std_dev": "0.2", "parameters.seed": "7"})
-        arguments = jobs.measurement_arguments(config, self.frame)
+        arguments = jobs.metric_job_arguments(config, self.frame)
         self.assertIn(f"model={json.dumps(self.main_registration['model_id'])}", arguments)
         self.assertIn("seed=7", arguments)
         with self.assertRaises(ValueError):
-            jobs.measurement_arguments({**config, "parameters.threshold": "0.8"}, self.frame)
+            jobs.metric_job_arguments({**config, "parameters.threshold": "0.8"}, self.frame)
 
     def test_imprecise_activations_is_planned_without_part_parameters(self):
         config = {**self.configuration, "metric": "imprecise_activations"}
-        input_type = jobs.RUN_INPUTS["imprecise_activations"]
+        input_type = jobs.RUN_SPECS["imprecise_activations"]
         for field in config:
             if field.startswith("parameters.") and field[len("parameters.") :] not in input_type.model_fields:
                 config[field] = table.MISSING
 
-        arguments = jobs.measurement_arguments(config, self.frame)
+        arguments = jobs.metric_job_arguments(config, self.frame)
         overrides = {key: json.loads(value) for key, value in (arg.split("=", 1) for arg in arguments[1:])}
         self.assertEqual(arguments[0], "imprecise_activations")
         self.assertEqual(overrides["model"], self.main_registration["model_id"])
@@ -161,9 +160,7 @@ class CatalogJobsTest(unittest.TestCase):
         )
         self.assertEqual(errors, [])
         self.assertEqual(len(configurations), 2)
-        datasets = {
-            config["model.registration_id"]: config["dataset.name"] for config in configurations
-        }
+        datasets = {config["model.registration_id"]: config["dataset.name"] for config in configurations}
         self.assertEqual(
             datasets,
             {
@@ -184,10 +181,7 @@ class CatalogJobsTest(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(len(configurations), 4)
         self.assertEqual(
-            {
-                (config["parameters.quantile"], config["parameters.threshold"])
-                for config in configurations
-            },
+            {(config["parameters.quantile"], config["parameters.threshold"]) for config in configurations},
             {("0.7", "0.6"), ("0.7", "0.9"), ("0.8", "0.6"), ("0.8", "0.9")},
         )
 
@@ -256,7 +250,7 @@ class CatalogJobsTest(unittest.TestCase):
                 stdout="12345;cluster\n",
             ),
         ) as run:
-            receipt = jobs.submit_measurement(self.configuration, self.root, self.root, self.root / "python")
+            receipt = jobs.submit_metric_job(self.configuration, self.root, self.root, self.root / "python")
             self.assertEqual(receipt["job_id"], "12345")
             command = run.call_args.args[0]
             self.assertIn("--nodelist=maxitank", command)
@@ -265,7 +259,7 @@ class CatalogJobsTest(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["env"]["METRIC_PYTHON"], str(self.root / "python"))
             self.assertEqual(jobs.submission_record(self.root, receipt["arguments"])["job_id"], "12345")
             with self.assertRaisesRegex(ValueError, "already has a submission receipt"):
-                jobs.submit_measurement(self.configuration, self.root, self.root, self.root / "python")
+                jobs.submit_metric_job(self.configuration, self.root, self.root, self.root / "python")
             self.assertEqual(run.call_count, 1)
 
     def test_submission_rechecks_catalog_before_launching(self):
@@ -273,11 +267,11 @@ class CatalogJobsTest(unittest.TestCase):
         with patch.object(jobs.table, "load_records", return_value=([current], [])):
             with patch.object(jobs.subprocess, "run") as run:
                 with self.assertRaisesRegex(ValueError, "now has a catalog entry"):
-                    jobs.submit_measurement(self.configuration, self.root, self.root, "python")
+                    jobs.submit_metric_job(self.configuration, self.root, self.root, "python")
                 run.assert_not_called()
         with patch.object(jobs.table, "load_records", return_value=([], [("bad", "unreadable")])):
             with self.assertRaisesRegex(ValueError, "Unreadable"):
-                jobs.submit_measurement(self.configuration, self.root, self.root, "python")
+                jobs.submit_metric_job(self.configuration, self.root, self.root, "python")
 
     def test_submission_timeout_keeps_a_receipt_to_prevent_unsafe_retry(self):
         with patch.object(jobs.table, "load_records", return_value=([self.record], [])), patch.object(
@@ -286,15 +280,15 @@ class CatalogJobsTest(unittest.TestCase):
             jobs.subprocess, "run", side_effect=subprocess.TimeoutExpired("sbatch", 30)
         ) as run:
             with self.assertRaises(subprocess.TimeoutExpired):
-                jobs.submit_measurement(self.configuration, self.root, self.root, "python")
-            arguments = jobs.measurement_arguments(self.configuration, self.frame)
+                jobs.submit_metric_job(self.configuration, self.root, self.root, "python")
+            arguments = jobs.metric_job_arguments(self.configuration, self.frame)
             self.assertEqual(jobs.submission_record(self.root, arguments)["status"], "submission_error")
             with self.assertRaisesRegex(ValueError, "already has a submission receipt"):
-                jobs.submit_measurement(self.configuration, self.root, self.root, "python")
+                jobs.submit_metric_job(self.configuration, self.root, self.root, "python")
             self.assertEqual(run.call_count, 1)
 
     def _write_receipt(self, *, status="submitted", job_id="12345"):
-        arguments = jobs.measurement_arguments(self.configuration, self.frame, root=self.root)
+        arguments = jobs.metric_job_arguments(self.configuration, self.frame, root=self.root)
         path = jobs.submission_path(self.root, arguments)
         path.parent.mkdir(exist_ok=True)
         receipt = {"status": status, "job_id": job_id, "arguments": arguments}
@@ -318,7 +312,7 @@ class CatalogJobsTest(unittest.TestCase):
             jobs.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout="12346\n")
         ):
             self.assertEqual(
-                jobs.submit_measurement(self.configuration, self.root, self.root, "python")["job_id"],
+                jobs.submit_metric_job(self.configuration, self.root, self.root, "python")["job_id"],
                 "12346",
             )
         self.assertEqual(json.loads(Path(result["receipt"]).read_text()), receipt)

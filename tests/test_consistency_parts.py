@@ -1,32 +1,32 @@
 """Check runtime part selection without requiring GPU inference."""
 
+import csv
 import json
 import os
-import csv
-from functools import partial
-from pathlib import Path
 import tempfile
 import unittest
+from functools import partial
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from hydra import compose, initialize_config_dir
-from hydra.errors import ConfigCompositionException
 import numpy as np
 import torch
+from hydra import compose, initialize_config_dir
+from hydra.errors import ConfigCompositionException
 from PIL import Image
 from pydantic import ValidationError
-
 from registry_fixtures import registered_input
+
 from segmentation import constants
 from segmentation.analysis.metrics import consistency, helpers, pipeline, stability
-from segmentation.analysis.metrics.protocol import ConsistencyRunInput, StabilityRunInput
+from segmentation.analysis.metrics.protocol import ConsistencyRunSpec, StabilityRunSpec
 from segmentation.data.cityscapes_parts import filter_official_parts
 
 part_intersect = partial(helpers.part_intersect, max_parts=constants.MAX_PARTS_PASCAL, missing_parts_nan=True)
 
 
 def run_input(model_name="model", training_phase="push", data_type="pascal", **overrides):
-    return registered_input(ConsistencyRunInput, model_name, training_phase, data_type, **overrides)
+    return registered_input(ConsistencyRunSpec, model_name, training_phase, data_type, **overrides)
 
 
 def hydra_config_directory():
@@ -83,7 +83,7 @@ class ConsistencyPartsTests(unittest.TestCase):
                 consistent_bundle, consistent = latest_record(catalog_root)
                 stability.run_stability(
                     registered_input(
-                        StabilityRunInput,
+                        StabilityRunSpec,
                         model_name="model",
                         training_phase="push",
                         data_type="pascal",
@@ -199,9 +199,9 @@ class ConsistencyPartsTests(unittest.TestCase):
             consistency._run_config(config)
         runner.assert_called_once()
         model = runner.call_args.args[0]
-        self.assertIsInstance(model, ConsistencyRunInput)
+        self.assertIsInstance(model, ConsistencyRunSpec)
         self.assertEqual(model.model, "network")
-        self.assertEqual(model.data_type, "pascal")
+        self.assertEqual(model.dataset_kind, "pascal")
         self.assertEqual(model.quantile, 0.7)
         self.assertEqual(model.threshold, 0.9)
         self.assertTrue(model.require_semantic_match)

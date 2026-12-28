@@ -5,9 +5,9 @@ import sys
 
 from protocatalog.datasets import find_dataset
 from protocatalog.protocol import (
-    ConsistencyRunInput,
-    ImpreciseActivationsRunInput,
-    StabilityRunInput,
+    ConsistencyRunSpec,
+    ImpreciseActivationsRunSpec,
+    StabilityRunSpec,
 )
 from protometrics.metrics import MetricName
 
@@ -19,12 +19,12 @@ def main():
     metric = spec["metric"]
     dataset = find_dataset(spec["dataset"], verify=True)
     types = {
-        MetricName.CONSISTENCY.value: ConsistencyRunInput,
-        MetricName.STABILITY.value: StabilityRunInput,
-        MetricName.IMPRECISE_ACTIVATIONS.value: ImpreciseActivationsRunInput,
+        MetricName.CONSISTENCY.value: ConsistencyRunSpec,
+        MetricName.STABILITY.value: StabilityRunSpec,
+        MetricName.IMPRECISE_ACTIVATIONS.value: ImpreciseActivationsRunSpec,
     }
     input_type = types[metric]
-    values = dict(model=spec["model"], data_type=dataset["adapter"])
+    values = dict(model=spec["model"], dataset_kind=dataset["adapter"])
     if metric != MetricName.IMPRECISE_ACTIVATIONS:
         values.update(
             official_parts_only=dataset["adapter"] == "cityscapes",
@@ -32,7 +32,7 @@ def main():
             exclude_background_centroid=True,
         )
     parameters = spec.get("parameters", {})
-    if not isinstance(parameters, dict) or set(parameters) & {"model", "data_type"}:
+    if not isinstance(parameters, dict) or set(parameters) & {"model", "dataset", "data_type", "dataset_kind"}:
         raise ValueError("Run parameters cannot replace registered model or dataset inputs")
     values.update(parameters)
     bundle = run(input_type.model_validate(values), metric, dataset_reference=spec["dataset"])

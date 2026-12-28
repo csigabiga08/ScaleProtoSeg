@@ -17,9 +17,9 @@ from protometrics.options import ExperimentalOptions
 from find_nearest import to_normalized_tensor
 from segmentation.analysis.metrics.helpers import EvaluationContext, proto_filter
 from segmentation.analysis.metrics.protocol import (
-    ConsistencyRunInput,
-    ImpreciseActivationsRunInput,
-    StabilityRunInput,
+    ConsistencyRunSpec,
+    ImpreciseActivationsRunSpec,
+    StabilityRunSpec,
 )
 from segmentation.catalog import sha256_file
 from segmentation.catalog.output import MetricOutput
@@ -50,13 +50,13 @@ class ActivationAdapter:
 def run(run_input, metric, *, device=None, dataset_reference=None):
     """Run a registered model and write a catalog-compatible measurement."""
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
-    context = EvaluationContext.for_dataset(run_input.data_type)
+    context = EvaluationContext.for_dataset(run_input.dataset_kind)
     labels = {key + 1: label for key, label in context.class_labels.items()}
     is_part_metric = metric != MetricName.IMPRECISE_ACTIVATIONS
     dataset_class, taxonomy = {
         "pascal": (PascalPartDataset, pascal_parts),
         "cityscapes": (CityscapesPartDataset, cityscapes_parts),
-    }[run_input.data_type]
+    }[run_input.dataset_kind]
     if is_part_metric:
         columns = [
             f"{prefix}part_{part}"
@@ -85,13 +85,13 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
         "activation": "log_similarity_torch",
         "alignment": "opencv_nearest",
     }
-    parameters = run_input.model_dump(exclude={"model", "grouping_model", "data_type"})
+    parameters = run_input.model_dump(exclude={"model", "grouping_model", "dataset_kind"})
     if run_input.grouping_model is not None:
         parameters["grouping_model"] = run_input.grouping_model
     output = MetricOutput(
         metric,
         run_input.resolved_checkpoint_path,
-        run_input.data_type,
+        run_input.dataset_kind,
         model_name=run_input.model_name,
         training_phase=run_input.training_phase,
         protocol=protocol,
@@ -137,7 +137,7 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
             output.register_input("group_checkpoint", run_input.resolved_checkpoint_path)
             selected = proto_filter(model)
         registration = find_dataset(dataset_reference, verify=True) if dataset_reference else None
-        if registration and registration["adapter"] != run_input.data_type:
+        if registration and registration["adapter"] != run_input.dataset_kind:
             raise ValueError("Registered dataset adapter must match the model evaluation dataset")
         if registration:
             output.update_dataset_metadata(
@@ -153,7 +153,7 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
             include_background_centroid=not getattr(run_input, "exclude_background_centroid", True),
         )
         dataset = dataset_class(
-            registration["root"] if registration else data_path[run_input.data_type],
+            registration["root"] if registration else data_path[run_input.dataset_kind],
             to_normalized_tensor,
             experimental=experimental,
             merge_left_right=getattr(run_input, "merge_left_right_parts", False),
@@ -173,7 +173,7 @@ def run(run_input, metric, *, device=None, dataset_reference=None):
             device=device,
             prototype_ids=selected,
             excluded_class_ids=(
-                PASCAL_FILTER_CLASS if metric == MetricName.CONSISTENCY and run_input.data_type == "pascal" else ()
+                PASCAL_FILTER_CLASS if metric == MetricName.CONSISTENCY and run_input.dataset_kind == "pascal" else ()
             ),
         )
         output.set_candidates(dataset.sample_ids)
@@ -202,9 +202,9 @@ def main():
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--merge-left-right-parts", action="store_true")
     args = parser.parse_args()
-    common = dict(model=args.model, grouping_model=args.grouping_model, data_type=args.data_type)
+    common = dict(model=args.model, grouping_model=args.grouping_model, dataset_kind=args.data_type)
     if args.metric == MetricName.IMPRECISE_ACTIVATIONS:
-        run_input = ImpreciseActivationsRunInput(**common)
+        run_input = ImpreciseActivationsRunSpec(**common)
     else:
         common.update(
             quantile=args.quantile,
@@ -214,9 +214,9 @@ def main():
             merge_left_right_parts=args.merge_left_right_parts,
         )
         run_input = (
-            ConsistencyRunInput(**common, threshold=args.threshold)
+            ConsistencyRunSpec(**common, threshold=args.threshold)
             if args.metric == MetricName.CONSISTENCY
-            else StabilityRunInput(**common, std_dev=args.std_dev, seed=args.seed)
+            else StabilityRunSpec(**common, std_dev=args.std_dev, seed=args.seed)
         )
     print(run(run_input, args.metric, device=args.device, dataset_reference=args.dataset))
 

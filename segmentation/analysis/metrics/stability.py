@@ -8,7 +8,7 @@ import torch
 from omegaconf import DictConfig, OmegaConf
 
 from segmentation.analysis.metrics.pipeline import PartMetricPlugin, run_metric
-from segmentation.analysis.metrics.protocol import StabilityRunInput
+from segmentation.analysis.metrics.protocol import StabilityRunSpec
 
 
 def _paired_rows(part_rows, noisy_rows, max_parts):
@@ -70,7 +70,7 @@ class StabilityMetric(PartMetricPlugin):
         return df_tot.is_stable.mean(), numerator, int(len(df_tot))
 
 
-def run_stability(run_input: StabilityRunInput):
+def run_stability(run_input: StabilityRunSpec):
     return run_metric(run_input, StabilityMetric())
 
 
@@ -79,7 +79,10 @@ def _run_config(config: DictConfig):
     if not isinstance(values, dict):
         raise TypeError("Stability configuration must resolve to a mapping")
     values.pop("hydra", None)
-    return run_stability(StabilityRunInput.model_validate(values))
+    if "dataset_kind" in values:
+        raise ValueError("Use data_type in the Hydra metric configuration")
+    values["dataset_kind"] = values.pop("data_type", None)
+    return run_stability(StabilityRunSpec.model_validate(values))
 
 
 @hydra.main(

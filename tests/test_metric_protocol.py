@@ -2,27 +2,46 @@ import os
 import unittest
 from unittest.mock import patch
 
+from omegaconf import OmegaConf
 from pydantic import ValidationError
 
+from segmentation.analysis.metrics import consistency, imprecise_activations, stability
 from segmentation.analysis.metrics.protocol import (
-    ConsistencyRunInput,
-    ImpreciseActivationsRunInput,
-    StabilityRunInput,
+    ConsistencyRunSpec,
+    ImpreciseActivationsRunSpec,
+    StabilityRunSpec,
 )
 from segmentation.data.pascal_parts import left_right_part_groups
 
 
-class MetricRunInputTests(unittest.TestCase):
+class MetricRunSpecTests(unittest.TestCase):
+    def test_hydra_data_type_is_translated_for_all_metric_specs(self):
+        cases = (
+            (consistency, "run_consistency", ConsistencyRunSpec),
+            (stability, "run_stability", StabilityRunSpec),
+            (imprecise_activations, "run_imprecise_activations", ImpreciseActivationsRunSpec),
+        )
+        for module, name, spec_type in cases:
+            with self.subTest(metric=name):
+                config = OmegaConf.create({"model": "chosen", "data_type": "cityscapes"})
+                with patch.object(module, name) as runner:
+                    module._run_config(config)
+                self.assertIsInstance(runner.call_args.args[0], spec_type)
+                self.assertEqual(runner.call_args.args[0].dataset_kind, "cityscapes")
+                config.dataset_kind = "pascal"
+                with self.assertRaisesRegex(ValueError, "Use data_type"):
+                    module._run_config(config)
+
     def test_raw_checkpoint_arguments_are_rejected(self):
-        for input_type in (ConsistencyRunInput, StabilityRunInput, ImpreciseActivationsRunInput):
+        for input_type in (ConsistencyRunSpec, StabilityRunSpec, ImpreciseActivationsRunSpec):
             with self.assertRaises(ValidationError):
-                input_type(model="registered", data_type="pascal", checkpoint="/raw.pth")
+                input_type(model="registered", dataset_kind="pascal", checkpoint="/raw.pth")
 
     def test_imprecise_activations_input_excludes_part_parameters(self):
-        run = ImpreciseActivationsRunInput(model="model", data_type="pascal")
+        run = ImpreciseActivationsRunSpec(model="model", dataset_kind="pascal")
         self.assertFalse(hasattr(run, "quantile"))
         with self.assertRaises(ValidationError):
-            ImpreciseActivationsRunInput(model="model", data_type="pascal", quantile=0.9)
+            ImpreciseActivationsRunSpec(model="model", dataset_kind="pascal", quantile=0.9)
         protocol = run.to_protocol(
             semantic_id_to_evaluation_id={0: 1},
             evaluation_class_id_to_label={"1": "__background__"},
@@ -32,9 +51,9 @@ class MetricRunInputTests(unittest.TestCase):
         self.assertNotIn("parts", protocol)
 
     def test_consistency_defaults_and_protocol_settings(self):
-        run = ConsistencyRunInput(
+        run = ConsistencyRunSpec(
             model="model",
-            data_type="pascal",
+            dataset_kind="pascal",
         )
 
         self.assertEqual(run.quantile, 0.8)
@@ -78,9 +97,9 @@ class MetricRunInputTests(unittest.TestCase):
         )
 
     def test_consistency_requires_explicit_excluded_class_ids(self):
-        run = ConsistencyRunInput(
+        run = ConsistencyRunSpec(
             model="model",
-            data_type="pascal",
+            dataset_kind="pascal",
         )
 
         with self.assertRaises(TypeError):
@@ -92,9 +111,9 @@ class MetricRunInputTests(unittest.TestCase):
             )
 
     def test_stability_defaults_and_protocol_settings(self):
-        run = StabilityRunInput(
+        run = StabilityRunSpec(
             model="model",
-            data_type="cityscapes",
+            dataset_kind="cityscapes",
         )
 
         self.assertEqual(run.quantile, 0.8)
@@ -128,12 +147,12 @@ class MetricRunInputTests(unittest.TestCase):
         self.assertEqual(protocol["observation_columns"], ["part_0", "noisy_part_0"])
 
     def test_models_reject_unknown_keys(self):
-        for model in (ConsistencyRunInput, StabilityRunInput):
+        for model in (ConsistencyRunSpec, StabilityRunSpec):
             with self.subTest(model=model.__name__):
                 with self.assertRaises(ValidationError):
                     model(
                         model="model",
-                        data_type="cityscapes",
+                        dataset_kind="cityscapes",
                         unexpected=True,
                     )
 
@@ -141,33 +160,33 @@ class MetricRunInputTests(unittest.TestCase):
         common = {
             "model": "model",
         }
-        for model in (ConsistencyRunInput, StabilityRunInput):
+        for model in (ConsistencyRunSpec, StabilityRunSpec):
             with self.subTest(model=model.__name__, flag="official_parts_only"):
                 with self.assertRaises(ValidationError):
                     model(
                         **common,
-                        data_type="pascal",
+                        dataset_kind="pascal",
                         official_parts_only=True,
                     )
             with self.subTest(model=model.__name__, flag="require_semantic_match"):
                 with self.assertRaises(ValidationError):
                     model(
                         **common,
-                        data_type="cityscapes",
+                        dataset_kind="cityscapes",
                         require_semantic_match=True,
                     )
             with self.subTest(model=model.__name__, flag="merge_left_right_parts"):
                 with self.assertRaises(ValidationError):
                     model(
                         **common,
-                        data_type="cityscapes",
+                        dataset_kind="cityscapes",
                         merge_left_right_parts=True,
                     )
 
     def test_merged_part_groups_are_recorded_in_protocol(self):
-        run = ConsistencyRunInput(
+        run = ConsistencyRunSpec(
             model="model",
-            data_type="pascal",
+            dataset_kind="pascal",
             merge_left_right_parts=True,
         )
         protocol = run.to_protocol(
@@ -198,9 +217,9 @@ class MetricRunInputTests(unittest.TestCase):
             )
 
     def test_protocol_excludes_operational_model_and_checkpoint_values(self):
-        run = ConsistencyRunInput(
+        run = ConsistencyRunSpec(
             model="private-model-name",
-            data_type="cityscapes",
+            dataset_kind="cityscapes",
             grouping_model="private-group",
         )
 

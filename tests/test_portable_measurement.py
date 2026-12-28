@@ -15,7 +15,7 @@ from protometrics import metrics
 from protometrics.datasets import cityscapes_parts, pascal_parts
 
 from segmentation import measure_runner
-from segmentation.analysis.metrics.protocol import ConsistencyRunInput
+from segmentation.analysis.metrics.protocol import ConsistencyRunSpec
 from segmentation.catalog import load_observations, sha256_file
 from segmentation.catalog.models import register_model
 from segmentation.measure import run
@@ -68,9 +68,9 @@ def test_portable_consumer_writes_valid_catalog_bundle(
     monkeypatch.setattr("segmentation.measure.load_model_checkpoint", lambda path: Model())
     monkeypatch.setitem(__import__("segmentation.measure", fromlist=["data_path"]).data_path, kind, str(tmp_path))
     dataset = register_dataset(root=root, name=kind, version="v1", adapter=kind, path=tmp_path)
-    run_input = ConsistencyRunInput(
+    run_input = ConsistencyRunSpec(
         model=registered["model_id"],
-        data_type=kind,
+        dataset_kind=kind,
         quantile=0.0,
         require_semantic_match=kind == "pascal",
         official_parts_only=kind == "cityscapes",
@@ -91,18 +91,29 @@ def test_portable_consumer_writes_valid_catalog_bundle(
     assert record["protocol"]["parts"]["require_semantic_match"] == (kind == "pascal")
     assert record["protocol"]["parts"]["official_parts_only"] == (kind == "cityscapes")
     assert record["dataset"]["registration_id"] == dataset["dataset_id"]
+    assert "dataset_kind" not in record["parameters"]
+    assert "data_type" not in record["parameters"]
     assert len(rows) == 1 and rows[0]["prototype_id"] == "0"
 
 
-def test_runner_parameters_cannot_replace_registered_inputs(monkeypatch):
+@pytest.mark.parametrize("field", ["model", "dataset", "data_type", "dataset_kind"])
+def test_runner_parameters_cannot_replace_registered_inputs(monkeypatch, field):
     monkeypatch.setattr(measure_runner, "find_dataset", lambda *args, **kwargs: {"adapter": "pascal"})
-    spec = {"model": "chosen", "dataset": "pascal/v1", "metric": "consistency", "parameters": {"model": "other"}}
+    spec = {"model": "chosen", "dataset": "pascal/v1", "metric": "consistency", "parameters": {field: "other"}}
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(spec)))
     with pytest.raises(ValueError, match="cannot replace"):
         measure_runner.main()
 
 
-def test_catalog_launch_runs_consumer_in_subprocess(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("metric", "parameters", "score"),
+    [
+        ("consistency", {"quantile": 0.0}, 1),
+        ("stability", {"quantile": 0.0}, 1),
+        ("imprecise_activations", {}, 0),
+    ],
+)
+def test_catalog_launch_runs_consumer_in_subprocess(tmp_path, monkeypatch, metric, parameters, score):
     root = tmp_path / "catalog"
     root.mkdir()
     monkeypatch.setenv("MEASUREMENT_CATALOG_ROOT", str(root))
@@ -128,11 +139,23 @@ def test_catalog_launch_runs_consumer_in_subprocess(tmp_path, monkeypatch):
         checkpoint=checkpoint,
         runner=runner,
     )
-    bundle = launch(
-        root, model=model["model_id"], dataset=dataset["dataset_id"], metric="consistency", parameters={"quantile": 0.0}
-    )
+    bundle = launch(root, model=model["model_id"], dataset=dataset["dataset_id"], metric=metric, parameters=parameters)
     record, rows = load_observations(bundle)
-    assert record["scores"]["consistency"]["value"] == 1
+    assert record["scores"][metric]["value"] == score
     assert record["execution"]["runner"] == runner
     assert record["dataset"]["registration_id"] == dataset["dataset_id"]
     assert len(rows) == 1
+
+
+@pytest.mark.parametrize("metric", ["consistency", "stability", "imprecise_activations"])
+def test_measure_cli_translates_data_type_to_dataset_kind(monkeypatch, metric, capsys):
+    from segmentation import measure
+
+    calls = []
+    monkeypatch.setattr(sys, "argv", ["measure", metric, "--model", "chosen", "--data-type", "cityscapes"])
+    monkeypatch.setattr(measure, "run", lambda spec, metric, **kwargs: calls.append((spec, metric)) or "bundle")
+    measure.main()
+
+    assert capsys.readouterr().out.strip() == "bundle"
+    assert calls[0][0].dataset_kind == "cityscapes"
+    assert calls[0][1] == metric
