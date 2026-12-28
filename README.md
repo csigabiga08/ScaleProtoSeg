@@ -16,6 +16,9 @@ We provide extended results, annotation policies and protocol details are in the
 | Topic | Document |
 |---|---|
 | Original ScaleProtoSeg: installation, data, training, evaluation, results | [README_original.md](README_original.md) |
+| Portable distribution: installation and guides | [interpretability_metrics/README.md](interpretability_metrics/README.md) |
+| Portable metrics, model and dataset contracts, reference adapters | [protometrics guide](interpretability_metrics/src/protometrics/README.md) |
+| Portable catalog, runners and result browsing | [protocatalog guide](interpretability_metrics/src/protocatalog/README.md) |
 | Metrics (consistency, stability, imprecise activations) and part-annotation handling | [segmentation/analysis/README.md](segmentation/analysis/README.md) |
 | Supplementary material of the paper (extended results, annotation policies, protocol details) | [docs/supplement.pdf](docs/supplement.pdf) |
 | Measurement catalog: registering checkpoints, querying, web app, job submission | [segmentation/catalog/README.md](segmentation/catalog/README.md) |
