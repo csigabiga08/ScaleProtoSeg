@@ -1,7 +1,7 @@
 # Catalog and runner
 
-`protocatalog` registers models and datasets, launches consumer-provided
-measurement runners, and stores and browses results. It is included in the
+`protocatalog` registers models and datasets, launches registered model
+runners, and stores and browses results. It is included in the
 `prototype-interpretability-metrics` distribution alongside `protometrics`.
 
 ## Installation
@@ -61,7 +61,7 @@ file; choose a manifest that identifies the dataset contents when needed.
 Attach or update a registered model's runner with
 `python -m protocatalog.cli set-runner example runner.json`.
 
-## Run a registered consumer
+## Run a registered runner
 
 The catalog invokes the registered runner as a subprocess. It passes a JSON
 object on standard input:
@@ -82,7 +82,7 @@ checks their registered files. `protocatalog.output.MetricOutput` writes the
 bundle:
 
 1. Construct it with the registered model reference and checkpoint, dataset
-   name, metric, parameters, and a protocol declaring `observation_columns`.
+   kind, metric, parameters, and a protocol declaring `observation_columns`.
 2. Record the dataset registration with `update_dataset_metadata`, including
    its `registration_id`. Record candidates and selected prototypes with
    `set_candidates` and `set_selected_prototype_ids`.
@@ -134,5 +134,5 @@ python -m streamlit run "$(python -c 'import importlib.util; print(importlib.uti
 
 The browser supports model and dataset registration, runner configuration,
 measurement browsing and comparison, and Slurm submission of registered
-consumer jobs. Portable submissions use receipts and runner fingerprints to
-help manage duplicate jobs and runner changes.
+runner jobs. Registered-runner submissions use receipts and runner
+fingerprints to help manage duplicate jobs and runner changes.

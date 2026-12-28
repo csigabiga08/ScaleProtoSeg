@@ -1,4 +1,4 @@
-"""Launch a registered consumer as a subprocess using a JSON stdin contract."""
+"""Launch a registered model runner as a subprocess using a JSON stdin contract."""
 
 import hashlib
 import json

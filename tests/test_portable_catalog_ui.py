@@ -91,7 +91,7 @@ def test_ui_can_attach_runner_to_registered_model(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(AppTest is None, reason="Install the catalog UI dependencies")
-def test_coverage_can_submit_registered_portable_runner(tmp_path, monkeypatch):
+def test_coverage_can_submit_registered_runner(tmp_path, monkeypatch):
     root = tmp_path / "catalog"
     root.mkdir()
     (root / "measurements").mkdir()
@@ -108,13 +108,16 @@ def test_coverage_can_submit_registered_portable_runner(tmp_path, monkeypatch):
         config={"stage": "push"},
         dataset="pascal",
         checkpoint=checkpoint,
-        runner={"argv": [sys.executable, "-m", "consumer"], "cwd": str(tmp_path)},
+        runner={"argv": [sys.executable, "-m", "runner"], "cwd": str(tmp_path)},
     )
     app = AppTest.from_file(str(APP), default_timeout=20).run()
     assert not app.exception
-    app.text_area(key="portable_parameters").set_value('{"quantile": 0.9}')
-    with patch("protocatalog.jobs.submit_portable", return_value={"job_id": "123", "node": "host"}) as submit:
-        app.button(key="portable_submit").click().run()
+    app.text_area(key="runner_parameters").set_value('{"quantile": 0.9}')
+    with patch(
+        "protocatalog.jobs.submit_registered_runner_job",
+        return_value={"job_id": "123", "node": "host"},
+    ) as submit:
+        app.button(key="submit_registered_runner_job").click().run()
     assert not app.exception
     assert submit.call_args.args[:4] == (model["model_id"], dataset["dataset_id"], "consistency", {"quantile": 0.9})
     assert any("123" in message.value for message in app.success)

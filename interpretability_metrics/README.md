@@ -5,7 +5,7 @@
 - **`protometrics`** evaluates prototype-based segmentation models and provides
   reference dataset adapters and analysis functions.
 - **`protocatalog`** registers models and datasets, stores measurement bundles,
-  launches consumer-provided runners, and offers a Streamlit catalog browser.
+  launches registered model runners, and offers a Streamlit catalog browser.
 
 ## Installation
 

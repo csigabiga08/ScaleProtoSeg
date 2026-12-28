@@ -1,4 +1,4 @@
-"""Typed run inputs and serializers for metric protocols."""
+"""Typed run specifications and serializers for metric protocols."""
 
 from functools import cached_property
 from typing import Dict, Literal, Mapping, Optional, Sequence
@@ -6,12 +6,12 @@ from typing import Dict, Literal, Mapping, Optional, Sequence
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-class MetricRunInput(BaseModel):
+class MetricRunSpec(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
     model: str = Field(min_length=1)
     grouping_model: Optional[str] = None
-    data_type: Literal["cityscapes", "pascal"]
+    dataset_kind: Literal["cityscapes", "pascal"]
 
     @cached_property
     def registration(self):
@@ -19,7 +19,7 @@ class MetricRunInput(BaseModel):
         from protocatalog.models import find_model
 
         record = find_model(self.model, verify=True)
-        if record["dataset"] != self.data_type:
+        if record["dataset"] != self.dataset_kind:
             raise CatalogError("Evaluation dataset must match the registered model dataset")
         return record
 
@@ -39,7 +39,7 @@ class MetricRunInput(BaseModel):
             )
             else find_model(self.grouping_model, verify=True)
         )
-        if record["dataset"] != self.data_type:
+        if record["dataset"] != self.dataset_kind:
             raise CatalogError("Grouping model dataset must match the evaluation dataset")
         return record
 
@@ -67,11 +67,11 @@ class MetricRunInput(BaseModel):
         return {
             "semantic_id_to_evaluation_id": dict(semantic_id_to_evaluation_id),
             "evaluation_class_id_to_label": dict(evaluation_class_id_to_label),
-            "background_evaluation_class_id": 1 if self.data_type == "pascal" else None,
+            "background_evaluation_class_id": 1 if self.dataset_kind == "pascal" else None,
         }
 
 
-class PartMetricRunInput(MetricRunInput):
+class PartMetricRunSpec(MetricRunSpec):
     quantile: float = Field(default=0.8, ge=0, le=1)
     official_parts_only: bool = False
     require_semantic_match: bool = False
@@ -80,11 +80,11 @@ class PartMetricRunInput(MetricRunInput):
 
     @model_validator(mode="after")
     def validate_dataset_flags(self):
-        if self.official_parts_only and self.data_type != "cityscapes":
+        if self.official_parts_only and self.dataset_kind != "cityscapes":
             raise ValueError("official_parts_only is supported only for cityscapes")
-        if self.require_semantic_match and self.data_type != "pascal":
+        if self.require_semantic_match and self.dataset_kind != "pascal":
             raise ValueError("require_semantic_match is supported only for pascal")
-        if self.merge_left_right_parts and self.data_type != "pascal":
+        if self.merge_left_right_parts and self.dataset_kind != "pascal":
             raise ValueError("merge_left_right_parts is supported only for pascal")
         return self
 
@@ -109,7 +109,7 @@ class PartMetricRunInput(MetricRunInput):
         return parts
 
 
-class ConsistencyRunInput(PartMetricRunInput):
+class ConsistencyRunSpec(PartMetricRunSpec):
     threshold: float = Field(default=0.8, ge=0, le=1)
 
     def to_protocol(
@@ -141,7 +141,7 @@ class ConsistencyRunInput(PartMetricRunInput):
         }
 
 
-class StabilityRunInput(PartMetricRunInput):
+class StabilityRunSpec(PartMetricRunSpec):
     std_dev: float = Field(default=0.2, ge=0)
     seed: int = 0
 
@@ -172,7 +172,7 @@ class StabilityRunInput(PartMetricRunInput):
         }
 
 
-class ImpreciseActivationsRunInput(MetricRunInput):
+class ImpreciseActivationsRunSpec(MetricRunSpec):
     def to_protocol(
         self,
         *,
