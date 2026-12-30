@@ -2,19 +2,24 @@
 
 import json
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
-from pydantic import ValidationError
 import torch
+from pydantic import ValidationError
 
-from segmentation.analysis.metrics import consistency, imprecise_activations, pipeline, stability
+from segmentation.analysis.metrics import (
+    consistency,
+    imprecise_activations,
+    pipeline,
+    stability,
+)
 from segmentation.analysis.metrics.protocol import (
-    ConsistencyRunInput,
-    ImpreciseActivationsRunInput,
-    StabilityRunInput,
+    ConsistencyRunSpec,
+    ImpreciseActivationsRunSpec,
+    StabilityRunSpec,
 )
 from segmentation.catalog import CatalogError
 from segmentation.catalog.models import register_model
@@ -26,9 +31,9 @@ class DatasetReached(Exception):
 
 class ConsistencyCheckpointTests(unittest.TestCase):
     runners = (
-        (ConsistencyRunInput, consistency.run_consistency),
-        (StabilityRunInput, stability.run_stability),
-        (ImpreciseActivationsRunInput, imprecise_activations.run_imprecise_activations),
+        (ConsistencyRunSpec, consistency.run_consistency),
+        (StabilityRunSpec, stability.run_stability),
+        (ImpreciseActivationsRunSpec, imprecise_activations.run_imprecise_activations),
     )
 
     def setUp(self):
@@ -56,11 +61,11 @@ class ConsistencyCheckpointTests(unittest.TestCase):
     def test_registration_is_required_before_loading(self):
         with patch.object(pipeline, "load_model_checkpoint") as load:
             with self.assertRaises(CatalogError):
-                consistency.run_consistency(ConsistencyRunInput(model="absent", data_type="cityscapes"))
+                consistency.run_consistency(ConsistencyRunSpec(model="absent", dataset_kind="cityscapes"))
             load.assert_not_called()
         for field in ("checkpoint", "model_name", "training_phase", "group_checkpoint"):
             with self.subTest(field=field), self.assertRaises(ValidationError):
-                ConsistencyRunInput(model="main", data_type="cityscapes", **{field: "raw"})
+                ConsistencyRunSpec(model="main", dataset_kind="cityscapes", **{field: "raw"})
 
     def test_explicit_grouping_reference_and_same_model_role_reuse(self):
         for input_type, runner in self.runners:
@@ -80,7 +85,7 @@ class ConsistencyCheckpointTests(unittest.TestCase):
                                 input_type(
                                     model="main",
                                     grouping_model=group_reference,
-                                    data_type="cityscapes",
+                                    dataset_kind="cityscapes",
                                 )
                             )
                     expected = [call(self.models[0]["checkpoint"]["path"])]
@@ -113,9 +118,9 @@ class ConsistencyCheckpointTests(unittest.TestCase):
                         ),
                     ):
                         with self.assertRaises(DatasetReached):
-                            runner(input_type(model=registration["name"], data_type="cityscapes"))
+                            runner(input_type(model=registration["name"], dataset_kind="cityscapes"))
                     load.assert_called_once_with(registration["checkpoint"]["path"])
-                    used_grouping = input_type is ConsistencyRunInput and grouped
+                    used_grouping = input_type is ConsistencyRunSpec and grouped
                     if used_grouping:
                         filtering.assert_called_once_with(model)
                     else:
@@ -149,7 +154,7 @@ class ConsistencyCheckpointTests(unittest.TestCase):
                     patch.object(pipeline, "PatchClassificationDataset") as dataset,
                 ):
                     with self.assertRaisesRegex(ValueError, "no group projection"):
-                        runner(input_type(model="main", grouping_model="group", data_type="cityscapes"))
+                        runner(input_type(model="main", grouping_model="group", dataset_kind="cityscapes"))
                 dataset.assert_not_called()
         records = [json.loads(path.read_text()) for path in (self.root / "measurements").glob("*/result.json")]
         self.assertEqual(len(records), 3)
@@ -160,13 +165,13 @@ class ConsistencyCheckpointTests(unittest.TestCase):
         Path(self.models[0]["checkpoint"]["path"]).write_bytes(b"modified")
         with patch.object(pipeline, "load_model_checkpoint") as load:
             with self.assertRaisesRegex(CatalogError, "changed"):
-                consistency.run_consistency(ConsistencyRunInput(model="main", data_type="cityscapes"))
+                consistency.run_consistency(ConsistencyRunSpec(model="main", dataset_kind="cityscapes"))
             load.assert_not_called()
 
     def test_loading_failure_leaves_failed_registered_measurement(self):
         with patch.object(pipeline, "load_model_checkpoint", side_effect=ValueError("bad checkpoint")):
             with self.assertRaisesRegex(ValueError, "bad checkpoint"):
-                consistency.run_consistency(ConsistencyRunInput(model="main", data_type="cityscapes"))
+                consistency.run_consistency(ConsistencyRunSpec(model="main", dataset_kind="cityscapes"))
         record = json.loads(next((self.root / "measurements").glob("*/result.json")).read_text())
         self.assertEqual(record["status"], "failed")
         self.assertEqual(record["model"]["registration_id"], self.models[0]["model_id"])

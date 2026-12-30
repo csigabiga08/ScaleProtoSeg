@@ -175,7 +175,7 @@ def relocate_model(reference, checkpoint, root=None):
 
 
 def set_runner(reference, runner, root=None):
-    """Set a consumer command without altering the checkpoint identity."""
+    """Set a registered runner command without altering the checkpoint identity."""
     root = _root(root).resolve()
     runner = RunnerConfig.model_validate(runner).model_dump()
     with _connect(root, write=True) as connection:

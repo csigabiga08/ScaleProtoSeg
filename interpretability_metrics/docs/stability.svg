@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="410" viewBox="0 0 1120 410" role="img" aria-labelledby="title description">
+  <title id="title">Stability: compare clean and noisy part-presence vectors</title>
+  <desc id="description">A sample's clean vector is one, zero, zero and its noisy vector is zero, zero, zero. The observation is unstable. Two matching observations out of three give a score of two thirds.</desc>
+  <style>
+    text { font-family: system-ui, sans-serif; fill: #182b3d; }
+    .title { font-size: 22px; font-weight: 700; }
+    .sub { font-size: 15px; fill: #486174; }
+    .head { font-size: 17px; font-weight: 700; }
+    .body { font-size: 15px; }
+    .small { font-size: 13px; fill: #486174; }
+    .bold { font-size: 15px; font-weight: 700; }
+    .card { fill: #fff; stroke: #cbd9e1; stroke-width: 1.5; }
+    .mono { font-family: ui-monospace, monospace; font-size: 15px; }
+  </style>
+  <rect width="1120" height="410" rx="14" fill="#f3f7f9"/>
+  <text x="24" y="34" class="title">Stability</text>
+  <text x="24" y="54" class="sub">Example: one sample, one class, and one prototype</text>
+  <rect x="20" y="76" width="340" height="303" rx="12" class="card"/>
+  <rect x="390" y="76" width="340" height="303" rx="12" class="card"/>
+  <rect x="760" y="76" width="340" height="303" rx="12" class="card"/>
+  <path d="M365 220h18m-6-6 6 6-6 6 M735 220h18m-6-6 6 6-6 6" fill="none" stroke="#688295" stroke-width="2.5"/>
+
+  <text x="40" y="107" class="head">1  Evaluate two inputs</text>
+  <text x="52" y="139" class="bold">Clean</text>
+  <text x="210" y="139" class="bold">Noisy</text>
+  <rect x="50" y="151" width="120" height="105" rx="10" fill="#e9eef2" stroke="#a9bdca"/>
+  <rect x="207" y="151" width="120" height="105" rx="10" fill="#e9eef2" stroke="#a9bdca"/>
+  <path d="M58 159h59v61H58z" fill="#90dbd1"/>
+  <path d="M267 159h52v30h-52z" fill="#90dbd1"/>
+  <circle cx="88" cy="193" r="6" fill="#145c6d" stroke="#fff" stroke-width="2"/>
+  <circle cx="141" cy="226" r="6" fill="#fff" stroke="#145c6d" stroke-width="2.5"/>
+  <circle cx="245" cy="193" r="6" fill="#fff" stroke="#145c6d" stroke-width="2.5"/>
+  <circle cx="298" cy="226" r="6" fill="#fff" stroke="#145c6d" stroke-width="2.5"/>
+  <text x="40" y="289" class="small">Teal = active region · circles = centroids</text>
+  <text x="40" y="315" class="body">Noise changes the activation mask.</text>
+  <text x="40" y="340" class="small">Part annotations stay the same.</text>
+
+  <text x="410" y="107" class="head">2  Record one observation</text>
+  <text x="410" y="139" class="small">Vector order: part 1, part 2, part 3</text>
+  <rect x="410" y="153" width="300" height="51" rx="6" fill="#e8f1f4"/>
+  <text x="425" y="184" class="mono">clean          [ 1, 0, 0 ]</text>
+  <rect x="410" y="216" width="300" height="51" rx="6" fill="#e8f1f4"/>
+  <text x="425" y="247" class="mono">noisy          [ 0, 0, 0 ]</text>
+  <text x="410" y="299" class="body">Part 1 changes → vectors differ.</text>
+  <text x="410" y="329" class="small">Part 3 is unavailable: recorded as 0.</text>
+
+  <text x="780" y="107" class="head">3  Aggregate</text>
+  <text x="780" y="143" class="body">This observation: not stable</text>
+  <text x="780" y="178" class="small">An observation is stable only when every</text>
+  <text x="780" y="198" class="small">clean and noisy part value matches.</text>
+  <line x1="780" y1="222" x2="1080" y2="222" stroke="#d6e2e8"/>
+  <text x="780" y="256" class="body">Across three observations:</text>
+  <text x="780" y="287" class="bold">2 matches / 3 observations = 2/3</text>
+  <text x="780" y="320" class="small">The other two observations match</text>
+  <text x="780" y="340" class="small">in this example.</text>
+</svg>

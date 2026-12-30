@@ -12,7 +12,7 @@ from segmentation.analysis.metrics.helpers import (
     proto_filter,
     selected_prototypes,
 )
-from segmentation.analysis.metrics.protocol import MetricRunInput
+from segmentation.analysis.metrics.protocol import MetricRunSpec
 from segmentation.catalog.output import MetricOutput
 from segmentation.checkpoints import load_model_checkpoint
 from segmentation.data.dataset import PatchClassificationDataset
@@ -65,9 +65,7 @@ class PartMetricPlugin(MetricPlugin):
 
     def build_protocol(self, run_input, context):
         observation_columns = [
-            f"{prefix}part_{part_id}"
-            for prefix in self.part_prefixes
-            for part_id in range(context.max_parts + 1)
+            f"{prefix}part_{part_id}" for prefix in self.part_prefixes for part_id in range(context.max_parts + 1)
         ]
         return run_input.to_protocol(
             semantic_id_to_evaluation_id=context.semantic_ids,
@@ -84,7 +82,7 @@ class PartMetricPlugin(MetricPlugin):
         log(
             f"Part labels: {'official Cityscapes parts only' if run_input.official_parts_only else 'all decoded part IDs'}"
         )
-        if run_input.data_type == "pascal":
+        if run_input.dataset_kind == "pascal":
             log(
                 f"Pascal semantic agreement: {'required' if run_input.require_semantic_match else 'not required (legacy)'}"
             )
@@ -126,22 +124,22 @@ class PartMetricPlugin(MetricPlugin):
             self.observe(output, variants, context)
 
 
-def run_metric(run_input: MetricRunInput, metric: MetricPlugin):
+def run_metric(run_input: MetricRunSpec, metric: MetricPlugin):
     """Share model registration, catalog output, and dataset lifecycle across metrics."""
-    context = EvaluationContext.for_dataset(run_input.data_type)
+    context = EvaluationContext.for_dataset(run_input.dataset_kind)
     excluded_classes = metric.excluded_classes(context)
     protocol = metric.build_protocol(run_input, context)
     output = MetricOutput(
         metric.name,
         run_input.resolved_checkpoint_path,
-        run_input.data_type,
+        run_input.dataset_kind,
         model_name=run_input.model_name,
         training_phase=run_input.training_phase,
         protocol=protocol,
         group_checkpoint=run_input.resolved_group_checkpoint_path,
         model_ref=run_input.model,
         grouping_model_ref=run_input.grouping_model,
-        **run_input.model_dump(exclude={"model", "grouping_model", "data_type"}),
+        **run_input.model_dump(exclude={"model", "grouping_model", "dataset_kind"}),
     )
     try:
         log(f"Loading model from {run_input.resolved_checkpoint_path}")

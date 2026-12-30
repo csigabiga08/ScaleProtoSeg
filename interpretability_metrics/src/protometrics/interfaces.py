@@ -54,3 +54,32 @@ class PartDataset(Protocol):
     def __iter__(self):
         """Yield Sample instances in sample_ids order."""
         ...
+
+
+class Metric(Protocol):
+    """Run-specific metric behavior used by the generic measurement engine.
+
+    Metric instances hold observation state and should be created for each run.
+    The engine validates and selects prototypes, iterates samples, computes
+    activation batches for each input variant and returns the aggregate result.
+    """
+
+    def prepare(self, assignments, selected, dataset, device):
+        """Initialize state; assignments is a boolean [prototype, class] array."""
+        ...
+
+    def accepts(self, sample):
+        """Return whether a sample has the annotations this metric needs."""
+        ...
+
+    def input_variants(self, image):
+        """Return nonempty, shape-preserving [C,H,W] tensors on the image device."""
+        ...
+
+    def observe(self, sample, semantic, ids, maps, assignments, excluded_class_ids):
+        """Accumulate a batch; maps contains one {prototype ID: [H,W]} dict per variant."""
+        ...
+
+    def summarize(self):
+        """Return (observation list, score numerator, score denominator)."""
+        ...

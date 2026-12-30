@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="410" viewBox="0 0 1120 410" role="img" aria-labelledby="title description">
+  <title id="title">Consistency: from part hits to a score</title>
+  <desc id="description">One sample records a hit for part 1 and a miss for part 2. Three samples yield a part 1 presence mean of two thirds, exceeding a threshold of 0.6. One of two class-prototype pairs is consistent, giving a score of one half.</desc>
+  <style>
+    text { font-family: system-ui, sans-serif; fill: #182b3d; }
+    .title { font-size: 22px; font-weight: 700; }
+    .sub { font-size: 15px; fill: #486174; }
+    .head { font-size: 17px; font-weight: 700; }
+    .body { font-size: 15px; }
+    .small { font-size: 13px; fill: #486174; }
+    .bold { font-size: 15px; font-weight: 700; }
+    .card { fill: #fff; stroke: #cbd9e1; stroke-width: 1.5; }
+    .mono { font-family: ui-monospace, monospace; font-size: 15px; }
+  </style>
+  <rect width="1120" height="410" rx="14" fill="#f3f7f9"/>
+  <text x="24" y="34" class="title">Consistency</text>
+  <text x="24" y="54" class="sub">Example: one class and one prototype, evaluated across images</text>
+  <rect x="20" y="76" width="340" height="303" rx="12" class="card"/>
+  <rect x="390" y="76" width="340" height="303" rx="12" class="card"/>
+  <rect x="760" y="76" width="340" height="303" rx="12" class="card"/>
+  <path d="M365 220h18m-6-6 6 6-6 6 M735 220h18m-6-6 6 6-6 6" fill="none" stroke="#688295" stroke-width="2.5"/>
+
+  <text x="40" y="107" class="head">1  Detect part hits</text>
+  <text x="40" y="132" class="small">Sample A · thresholded activation</text>
+  <rect x="50" y="146" width="200" height="133" rx="14" fill="#e9eef2" stroke="#a9bdca"/>
+  <path d="M58 156h95c22 9 23 30 5 41-15 9-9 33-27 44-15 9-42 9-73 1z" fill="#90dbd1"/>
+  <circle cx="105" cy="188" r="7" fill="#145c6d" stroke="#fff" stroke-width="2"/>
+  <circle cx="202" cy="230" r="7" fill="#fff" stroke="#145c6d" stroke-width="3"/>
+  <text x="118" y="193" class="bold">1</text>
+  <text x="214" y="235" class="bold">2</text>
+  <rect x="40" y="299" width="13" height="13" rx="2" fill="#90dbd1"/>
+  <text x="60" y="310" class="small">Active region</text>
+  <text x="40" y="337" class="body">Centroid 1: hit · centroid 2: miss</text>
+  <text x="40" y="358" class="small">Contours and centroids shown schematically.</text>
+
+  <text x="410" y="107" class="head">2  Record observations</text>
+  <text x="410" y="132" class="small">Rows for the same class / prototype</text>
+  <rect x="410" y="149" width="300" height="35" rx="4" fill="#e8f1f4"/>
+  <text x="423" y="172" class="mono">sample</text>
+  <text x="520" y="172" class="mono">part 1</text>
+  <text x="620" y="172" class="mono">part 2</text>
+  <text x="423" y="208" class="mono">A</text>
+  <text x="544" y="208" class="mono">1</text>
+  <text x="644" y="208" class="mono">0</text>
+  <text x="423" y="238" class="mono">B</text>
+  <text x="544" y="238" class="mono">0</text>
+  <text x="644" y="238" class="mono">—</text>
+  <text x="423" y="268" class="mono">C</text>
+  <text x="544" y="268" class="mono">1</text>
+  <text x="644" y="268" class="mono">0</text>
+  <line x1="410" y1="286" x2="710" y2="286" stroke="#d6e2e8"/>
+  <text x="410" y="312" class="body">1 = hit · 0 = miss</text>
+  <text x="410" y="336" class="small">— = unavailable; excluded from its mean</text>
+
+  <text x="780" y="107" class="head">3  Aggregate</text>
+  <text x="780" y="139" class="body">Part 1 mean = (1 + 0 + 1) / 3</text>
+  <text x="780" y="165" class="bold">2/3 &gt; 0.6 → consistent</text>
+  <text x="780" y="198" class="body">Part 2 mean = (0 + 0) / 2 = 0</text>
+  <text x="780" y="230" class="small">Threshold: 0.6; one part above it suffices.</text>
+  <line x1="780" y1="250" x2="1080" y2="250" stroke="#d6e2e8"/>
+  <text x="780" y="280" class="body">Across two class/prototype pairs:</text>
+  <text x="780" y="309" class="bold">1 consistent / 2 observed = 0.5</text>
+  <text x="780" y="338" class="small">The other pair is inconsistent in this example.</text>
+</svg>

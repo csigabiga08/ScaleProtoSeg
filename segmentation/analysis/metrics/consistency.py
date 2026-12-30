@@ -11,7 +11,7 @@ from segmentation.analysis.metrics.part_activations import (
     mean_part_activations,
 )
 from segmentation.analysis.metrics.pipeline import PartMetricPlugin, run_metric
-from segmentation.analysis.metrics.protocol import ConsistencyRunInput
+from segmentation.analysis.metrics.protocol import ConsistencyRunSpec
 
 
 def _add_observations(output, rows, class_map, max_parts):
@@ -62,7 +62,7 @@ class ConsistencyMetric(PartMetricPlugin):
         return flags.mean(), float(flags.sum()), int(len(flags))
 
 
-def run_consistency(run_input: ConsistencyRunInput):
+def run_consistency(run_input: ConsistencyRunSpec):
     return run_metric(run_input, ConsistencyMetric())
 
 
@@ -71,7 +71,10 @@ def _run_config(config: DictConfig):
     if not isinstance(values, dict):
         raise TypeError("Consistency configuration must resolve to a mapping")
     values.pop("hydra", None)
-    return run_consistency(ConsistencyRunInput.model_validate(values))
+    if "dataset_kind" in values:
+        raise ValueError("Use data_type in the Hydra metric configuration")
+    values["dataset_kind"] = values.pop("data_type", None)
+    return run_consistency(ConsistencyRunSpec.model_validate(values))
 
 
 @hydra.main(

@@ -1,4 +1,4 @@
-"""Plan and submit explicit coverage configurations through the metric Slurm wrapper."""
+"""Plan and submit metric and registered-runner jobs through Slurm."""
 
 import fcntl
 import hashlib
@@ -17,17 +17,18 @@ from pathlib import Path
 import pandas as pd
 from protocatalog import table as table
 from protocatalog.protocol import (
-    ConsistencyRunInput,
-    ImpreciseActivationsRunInput,
-    StabilityRunInput,
+    ConsistencyRunSpec,
+    ImpreciseActivationsRunSpec,
+    StabilityRunSpec,
 )
+from protometrics.metrics import MetricName
 from pydantic import ValidationError
 
 PROTOTYPE_PATH = "model.inputs.prototype_checkpoint.path"
-RUN_INPUTS = {
-    "consistency": ConsistencyRunInput,
-    "stability": StabilityRunInput,
-    "imprecise_activations": ImpreciseActivationsRunInput,
+RUN_SPECS = {
+    MetricName.CONSISTENCY.value: ConsistencyRunSpec,
+    MetricName.STABILITY.value: StabilityRunSpec,
+    MetricName.IMPRECISE_ACTIVATIONS.value: ImpreciseActivationsRunSpec,
 }
 BOOLEAN_PARAMETERS = {
     "official_parts_only",
@@ -35,7 +36,7 @@ BOOLEAN_PARAMETERS = {
     "exclude_background_centroid",
     "merge_left_right_parts",
 }
-RUN_INPUT_FIELDS = {"model", "grouping_model", "data_type"}
+RUN_SPEC_FIELDS = {"model", "grouping_model", "dataset_kind"}
 TERMINAL_JOB_STATES = {
     "BOOT_FAIL",
     "CANCELLED",
@@ -53,10 +54,10 @@ TERMINAL_JOB_STATES = {
 def metric_parameters(metric):
     """Return parameter fields available to a metric, excluding model identity inputs."""
     try:
-        input_type = RUN_INPUTS[metric]
+        run_spec_type = RUN_SPECS[metric]
     except KeyError as error:
         raise ValueError(f"Unsupported metric: {metric}") from error
-    return {name: field for name, field in input_type.model_fields.items() if name not in RUN_INPUT_FIELDS}
+    return {name: field for name, field in run_spec_type.model_fields.items() if name not in RUN_SPEC_FIELDS}
 
 
 def parameter_candidates(metric, parameter, frame):
@@ -93,8 +94,8 @@ def _parameter_value(field, value):
 
 def plan_configurations(metric, model_references, grouping_models, parameter_values, frame, root=None):
     """Build only valid model/metric combinations; model metadata determines the dataset."""
-    input_type = RUN_INPUTS.get(metric)
-    if input_type is None:
+    run_spec_type = RUN_SPECS.get(metric)
+    if run_spec_type is None:
         raise ValueError(f"Unsupported metric: {metric}")
     parameter_fields = metric_parameters(metric)
     unknown_parameters = set(parameter_values) - set(parameter_fields)
@@ -126,16 +127,16 @@ def plan_configurations(metric, model_references, grouping_models, parameter_val
             raise ValueError("Main and grouping models must use the same dataset.")
         for parameters in parameter_combinations:
             try:
-                run_input = input_type(
+                run_spec = run_spec_type(
                     model=model["model_id"],
                     grouping_model=grouping["model_id"] if grouping else None,
-                    data_type=model["dataset"],
+                    dataset_kind=model["dataset"],
                     **parameters,
                 )
             except ValidationError as error:
                 errors.append(f"{model['name']}: {error}")
                 continue
-            run_values = run_input.model_dump()
+            run_values = run_spec.model_dump()
             candidate_record = {
                 "metric": metric,
                 "model": model_snapshot(model),
@@ -170,12 +171,12 @@ def matching_measurements(frame, configuration):
     return table.filter_frame(frame, {field: [configuration[field]] for field in fields})
 
 
-def measurement_arguments(configuration, frame, root=None):
+def metric_job_arguments(configuration, frame, root=None):
     """Translate a complete matrix cell to lossless, validated Hydra overrides."""
     metric = configuration.get("metric")
-    if metric not in RUN_INPUTS:
+    if metric not in RUN_SPECS:
         raise ValueError("Only consistency, stability, and imprecise activation measurements can be submitted.")
-    input_type = RUN_INPUTS[metric]
+    run_spec_type = RUN_SPECS[metric]
     from protocatalog.models import find_model, model_snapshot
 
     model_reference = configuration.get("model.registration_id")
@@ -198,7 +199,7 @@ def measurement_arguments(configuration, frame, root=None):
     allowed = set(table.input_columns(frame)) | set(candidate_fields) | {f"parameters.{name}" for name in parameters}
     for field in configuration:
         if field not in allowed:
-            raise ValueError(f"{field} cannot be set by the metric runner; remove it from Extra fields.")
+            raise ValueError(f"{field} cannot be set by the metric job; remove it from Extra fields.")
     for field, value in configuration.items():
         if field == "metric" or field.startswith("parameters."):
             continue
@@ -207,13 +208,13 @@ def measurement_arguments(configuration, frame, root=None):
     inputs = {
         "model": model["model_id"],
         "grouping_model": grouping["model_id"] if grouping else None,
-        "data_type": model["dataset"],
+        "dataset_kind": model["dataset"],
     }
     for field, value in configuration.items():
         if not field.startswith("parameters."):
             continue
         parameter = field[len("parameters.") :]
-        if parameter not in input_type.model_fields:
+        if parameter not in run_spec_type.model_fields:
             if value != table.MISSING:
                 raise ValueError(f"{parameter} is not an input of {metric}; select {table.MISSING} instead.")
             continue
@@ -233,16 +234,17 @@ def measurement_arguments(configuration, frame, root=None):
         canonical = table.display_value(inputs[parameter])
         if canonical != value:
             raise ValueError(f"Use the catalog representation {canonical!r} for {field}.")
-    run_input = input_type(**inputs)
+    run_spec = run_spec_type(**inputs)
     for parameter in ("quantile", "threshold"):
-        value = getattr(run_input, parameter, None)
+        value = getattr(run_spec, parameter, None)
         if value is not None and not 0 <= value <= 1:
             raise ValueError(f"{parameter} must be between 0 and 1.")
-    if metric == "stability" and run_input.std_dev < 0:
+    if metric == MetricName.STABILITY and run_spec.std_dev < 0:
         raise ValueError("std_dev must be nonnegative.")
-    return [metric] + [
-        f"{key}={json.dumps(value)}" for key, value in run_input.model_dump().items() if value is not None
-    ]
+    overrides = run_spec.model_dump(exclude={"dataset_kind"})
+    # The existing ScaleProtoSeg metric CLI still calls this field data_type.
+    overrides["data_type"] = run_spec.dataset_kind
+    return [metric] + [f"{key}={json.dumps(value)}" for key, value in overrides.items() if value is not None]
 
 
 def current_slurm_node():
@@ -306,7 +308,7 @@ def _missing_arguments(configuration, root):
         raise ValueError("Catalog inputs changed; reload Coverage before submitting.")
     if not matching_measurements(fresh, configuration).empty:
         raise ValueError("This configuration now has a catalog entry; reload Coverage.")
-    return measurement_arguments(configuration, fresh, root=root)
+    return metric_job_arguments(configuration, fresh, root=root)
 
 
 def terminal_job_state(job_id):
@@ -381,7 +383,7 @@ def release_submission_for_retry(configuration, root):
         return {"job_id": receipt["job_id"], "state": state, "receipt": str(destination)}
 
 
-def slurm_command(checkout, root, node, arguments):
+def metric_job_slurm_command(checkout, root, node, arguments):
     return [
         "sbatch",
         "--parsable",
@@ -394,15 +396,15 @@ def slurm_command(checkout, root, node, arguments):
     ]
 
 
-def portable_arguments(model, dataset, metric, parameters, root):
-    """Resolve immutable inputs and pin the registered runner for one portable job."""
+def registered_runner_arguments(model, dataset, metric, parameters, root):
+    """Resolve immutable inputs and pin the registered runner for one job."""
     from protocatalog.datasets import find_dataset
     from protocatalog.models import find_model
     from protocatalog.runner import runner_fingerprint
 
     if not isinstance(metric, str) or not metric.strip():
         raise ValueError("A metric name is required.")
-    if not isinstance(parameters, dict) or set(parameters) & {"model", "dataset", "data_type"}:
+    if not isinstance(parameters, dict) or set(parameters) & {"model", "dataset", "dataset_kind"}:
         raise ValueError("Parameters must be an object without model or dataset identity fields.")
     try:
         parameters_json = json.dumps(parameters, sort_keys=True, separators=(",", ":"), allow_nan=False)
@@ -414,7 +416,7 @@ def portable_arguments(model, dataset, metric, parameters, root):
     if not runner:
         raise ValueError("The selected model has no registered runner.")
     return [
-        "portable-v1",
+        "registered-runner-v1",
         registered_model["model_id"],
         registered_dataset["dataset_id"],
         metric,
@@ -423,7 +425,7 @@ def portable_arguments(model, dataset, metric, parameters, root):
     ]
 
 
-def portable_slurm_command(checkout, root, node, arguments):
+def registered_runner_slurm_command(checkout, root, node, arguments):
     _, model, dataset, metric, parameters, fingerprint = arguments
     return [
         "sbatch",
@@ -446,10 +448,10 @@ def portable_slurm_command(checkout, root, node, arguments):
     ]
 
 
-def submit_portable(model, dataset, metric, parameters, checkout, root, python):
-    """Claim a portable configuration once, then submit its registered runner to Slurm."""
+def submit_registered_runner_job(model, dataset, metric, parameters, checkout, root, python):
+    """Claim a registered-runner configuration once, then submit it to Slurm."""
     root, checkout = Path(root).resolve(), Path(checkout).resolve()
-    arguments = portable_arguments(model, dataset, metric, parameters, root)
+    arguments = registered_runner_arguments(model, dataset, metric, parameters, root)
     python = Path(python).expanduser().absolute()
     if not python.is_file() or not os.access(python, os.X_OK):
         raise ValueError("Select an executable catalog Python interpreter.")
@@ -458,7 +460,7 @@ def submit_portable(model, dataset, metric, parameters, checkout, root, python):
     )
     node = current_slurm_node()
     if not checkout.is_dir() or not Path(__file__).with_name("launch.slurm").is_file():
-        raise ValueError("The checkout or portable Slurm wrapper is unavailable.")
+        raise ValueError("The checkout or registered-runner Slurm wrapper is unavailable.")
     if not os.access(root / "measurements", os.W_OK):
         raise ValueError("The catalog measurements directory must be writable by the job user.")
     record = {
@@ -471,7 +473,7 @@ def submit_portable(model, dataset, metric, parameters, checkout, root, python):
     }
     environment = {**os.environ, "MEASUREMENT_CATALOG_ROOT": str(root), "CATALOG_PYTHON": str(python)}
     with submission_lock(root, arguments):
-        if portable_arguments(model, dataset, metric, parameters, root) != arguments:
+        if registered_runner_arguments(model, dataset, metric, parameters, root) != arguments:
             raise ValueError("Registered inputs changed; reload before submitting.")
         receipt = submission_path(root, arguments)
         try:
@@ -481,7 +483,7 @@ def submit_portable(model, dataset, metric, parameters, checkout, root, python):
             raise ValueError(f"This configuration already has a submission receipt: {receipt}") from error
         try:
             result = subprocess.run(
-                portable_slurm_command(checkout, root, node, arguments),
+                registered_runner_slurm_command(checkout, root, node, arguments),
                 cwd=checkout,
                 env=environment,
                 capture_output=True,
@@ -503,7 +505,7 @@ def submit_portable(model, dataset, metric, parameters, checkout, root, python):
     return record
 
 
-def submit_measurement(configuration, checkout, root, python):
+def submit_metric_job(configuration, checkout, root, python):
     """Recheck catalog coverage and atomically claim one submission before sbatch.
 
     A failed or uncertain submission retains its receipt: an operator must inspect
@@ -543,7 +545,7 @@ def submit_measurement(configuration, checkout, root, python):
             raise ValueError(f"This configuration already has a submission receipt: {receipt}") from error
         try:
             result = subprocess.run(
-                slurm_command(checkout, root, node, arguments),
+                metric_job_slurm_command(checkout, root, node, arguments),
                 cwd=checkout,
                 env=environment,
                 capture_output=True,

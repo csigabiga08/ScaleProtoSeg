@@ -14,7 +14,7 @@ from tqdm import tqdm
 from find_nearest import to_normalized_tensor
 from segmentation.analysis.metrics.helpers import EvaluationContext
 from segmentation.analysis.metrics.pipeline import MetricPlugin, run_metric
-from segmentation.analysis.metrics.protocol import ImpreciseActivationsRunInput
+from segmentation.analysis.metrics.protocol import ImpreciseActivationsRunSpec
 
 
 def _class_pixel_counts(labels, activation_shape, num_classes):
@@ -168,7 +168,7 @@ class ImpreciseActivationsMetric(MetricPlugin):
         return mean_score, float(prototype_scores[defined].sum()), int(defined.sum())
 
 
-def run_imprecise_activations(run_input: ImpreciseActivationsRunInput):
+def run_imprecise_activations(run_input: ImpreciseActivationsRunSpec):
     return run_metric(run_input, ImpreciseActivationsMetric())
 
 
@@ -177,7 +177,10 @@ def _run_config(config: DictConfig):
     if not isinstance(values, dict):
         raise TypeError("Imprecise activations configuration must resolve to a mapping")
     values.pop("hydra", None)
-    run_imprecise_activations(ImpreciseActivationsRunInput.model_validate(values))
+    if "dataset_kind" in values:
+        raise ValueError("Use data_type in the Hydra metric configuration")
+    values["dataset_kind"] = values.pop("data_type", None)
+    run_imprecise_activations(ImpreciseActivationsRunSpec.model_validate(values))
 
 
 @hydra.main(

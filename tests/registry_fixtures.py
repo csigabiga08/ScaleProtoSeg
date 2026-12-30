@@ -48,6 +48,6 @@ def registered_input(input_type, model_name="model", training_phase="push", data
     return input_type(
         model=reference(checkpoint, model_name),
         grouping_model=reference(Path(group_path), f"{model_name}-group", True) if group_path else None,
-        data_type=data_type,
+        dataset_kind=data_type,
         **overrides,
     )

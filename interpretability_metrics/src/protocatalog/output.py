@@ -82,7 +82,7 @@ class MetricOutput:
         self,
         metric,
         checkpoint,
-        data_type,
+        dataset_kind,
         *,
         model_name,
         training_phase,
@@ -97,7 +97,7 @@ class MetricOutput:
             raise CatalogError("Model and grouping checkpoints must be registered and explicitly referenced")
         registration = find_model(model_ref, self.root, verify=True)
         grouping = find_model(grouping_model_ref, self.root, verify=True) if grouping_model_ref else None
-        if registration["dataset"] != data_type or (grouping and grouping["dataset"] != data_type):
+        if registration["dataset"] != dataset_kind or (grouping and grouping["dataset"] != dataset_kind):
             raise CatalogError("Registered model datasets must match the measurement dataset")
         if str(Path(checkpoint).expanduser().resolve()) != registration["checkpoint"]["path"]:
             raise CatalogError("Checkpoint does not match the referenced model registration")
@@ -115,7 +115,7 @@ class MetricOutput:
             except FileExistsError:
                 continue
         self.metric = str(metric)
-        self.data_type = str(data_type)
+        self.dataset_kind = str(dataset_kind)
         protocol = _json_value(protocol)
         self.observation_columns = list(protocol.get("observation_columns", ()))
         if not self.observation_columns:
@@ -152,7 +152,7 @@ class MetricOutput:
                 }
             ),
             grouping_model=ModelMetadata(**model_snapshot(grouping)) if grouping else None,
-            dataset=DatasetMetadata(name=self.data_type, split="val"),
+            dataset=DatasetMetadata(name=self.dataset_kind, split="val"),
             protocol=protocol,
             parameters=_json_value(parameters),
             execution=ExecutionMetadata(commit=_git_commit(), command=list(sys.argv)),

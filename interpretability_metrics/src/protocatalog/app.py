@@ -20,9 +20,9 @@ from protocatalog import jobs as jobs
 from protocatalog import table as table
 from protocatalog.architectures import ARCHITECTURES
 from protocatalog.cli import archive_measurements
-from protocatalog.datasets import list_datasets
+from protocatalog.datasets import list_datasets, register_dataset
 from protocatalog.measurement import render_measurement, support_table_row
-from protocatalog.models import list_models, model_snapshot, register_model
+from protocatalog.models import list_models, model_snapshot, register_model, set_runner
 
 st.set_page_config(page_title="Measurement catalog", layout="wide")
 
@@ -107,18 +107,31 @@ with st.expander("Registered models", expanded=frame.empty):
     architecture = st.selectbox("Architecture", sorted({name for name, _ in ARCHITECTURES}))
     st.json(ARCHITECTURES[(architecture, 1)].model_json_schema(), expanded=False)
     with st.form("register_model"):
-        name = st.text_input("Unique model name")
-        checkpoint = st.text_input("Existing checkpoint path")
-        dataset = st.selectbox("Training dataset", ["cityscapes", "pascal"])
+        name = st.text_input("Unique model name", key="new_model_name")
+        checkpoint = st.text_input("Existing checkpoint path", key="new_model_checkpoint")
+        dataset = st.selectbox("Training dataset", ["cityscapes", "pascal"], key="new_model_dataset")
         config = st.text_area(
             "Architecture configuration (JSON)",
             value='{"stage": "push"}' if architecture == "ProtoSeg" else '{"stage": "push", "grouped": false}',
+            key="new_model_config",
         )
-        known_seed = st.checkbox("Training seed is known", value=False)
-        training_seed = st.number_input("Training seed", value=0, step=1)
-        tags = st.text_area("Tags (JSON string values)", value="{}")
-        if st.form_submit_button("Register checkpoint"):
+        known_seed = st.checkbox("Training seed is known", value=False, key="new_model_seed_known")
+        training_seed = st.number_input("Training seed", value=0, step=1, key="new_model_seed")
+        tags = st.text_area("Tags (JSON string values)", value="{}", key="new_model_tags")
+        runner_argv = st.text_area(
+            "Consumer runner argv (JSON array, optional)",
+            value="",
+            key="new_model_runner_argv",
+            help="Provide an argument array, not a shell command. Leave blank to configure the runner later.",
+        )
+        runner_cwd = st.text_input(
+            "Consumer runner working directory",
+            value=str(Path.cwd()),
+            key="new_model_runner_cwd",
+        )
+        if st.form_submit_button("Register checkpoint", key="register_model_submit"):
             try:
+                runner = {"argv": json.loads(runner_argv), "cwd": runner_cwd} if runner_argv.strip() else None
                 register_model(
                     root=root,
                     name=name,
@@ -128,6 +141,76 @@ with st.expander("Registered models", expanded=frame.empty):
                     checkpoint=checkpoint,
                     seed=int(training_seed) if known_seed else None,
                     tags=json.loads(tags),
+                    runner=runner,
+                )
+            except (CatalogError, OSError, ValueError) as error:
+                st.error(str(error))
+            else:
+                st.rerun()
+    models_by_id = {model["model_id"]: model for model in models}
+    if models_by_id:
+        with st.form("configure_runner"):
+            runner_model = st.selectbox(
+                "Model",
+                list(models_by_id),
+                format_func=lambda value: models_by_id[value]["name"],
+                key="configured_runner_model",
+            )
+            runner = models_by_id[runner_model].get("runner") or {}
+            runner_argv = st.text_area(
+                "Consumer runner argv (JSON array)",
+                value=json.dumps(runner.get("argv", [])),
+                key=f"configured_runner_argv_{runner_model}",
+            )
+            runner_cwd = st.text_input(
+                "Consumer runner working directory",
+                value=runner.get("cwd", str(Path.cwd())),
+                key=f"configured_runner_cwd_{runner_model}",
+            )
+            if st.form_submit_button("Save runner", key="configure_runner_submit"):
+                try:
+                    set_runner(
+                        runner_model,
+                        {"argv": json.loads(runner_argv), "cwd": runner_cwd},
+                        root,
+                    )
+                except (CatalogError, OSError, ValueError) as error:
+                    st.error(str(error))
+                else:
+                    st.rerun()
+with st.expander("Registered datasets", expanded=False):
+    datasets = list_datasets(root)
+    if datasets:
+        catalog_dataframe(pd.json_normalize(datasets), hide_index=True)
+    else:
+        st.info("No datasets registered yet.")
+    with st.form("register_dataset"):
+        dataset_name = st.text_input("Dataset name", key="dataset_name")
+        dataset_version = st.text_input("Dataset version", key="dataset_version")
+        dataset_adapter = st.selectbox(
+            "Dataset adapter",
+            ("pascal", "cityscapes"),
+            key="dataset_adapter",
+        )
+        dataset_path = st.text_input("Existing dataset directory", key="dataset_path")
+        dataset_manifest = st.text_input(
+            "Manifest path (optional)",
+            key="dataset_manifest",
+            help="If provided, its SHA-256 is checked when launching the registered runner.",
+        )
+        dataset_tags = st.text_area("Dataset tags (JSON string values)", value="{}", key="dataset_tags")
+        if st.form_submit_button("Register dataset", key="register_dataset_submit"):
+            try:
+                if not dataset_path.strip():
+                    raise ValueError("Dataset directory is required")
+                register_dataset(
+                    root=root,
+                    name=dataset_name,
+                    version=dataset_version,
+                    adapter=dataset_adapter,
+                    path=dataset_path,
+                    manifest=dataset_manifest.strip() or None,
+                    tags=json.loads(dataset_tags),
                 )
             except (CatalogError, OSError, ValueError) as error:
                 st.error(str(error))
@@ -219,7 +302,7 @@ with runs_tab:
         key=f"runs_{selection_key}",
         column_config={
             "score": st.column_config.NumberColumn(format="%.4f"),
-            "measurement_id": st.column_config.LinkColumn(display_text=r"\?measurement=(.*)", alignment="left"),
+            "measurement_id": st.column_config.LinkColumn(display_text=r"\?measurement=(.*)"),
         },
     )
     selected = list(shown.index[event.selection.rows])
@@ -289,46 +372,50 @@ with aggregate_tab:
         csv_download(pivot, "pivot", "pivot_csv")
 
 with coverage_tab:
-    with st.expander("Run a registered portable consumer"):
+    with st.expander("Submit a registered runner job"):
         st.caption(
             "Submit a registered model runner and dataset to Slurm. Identical submissions are protected "
             "by a catalog receipt; the runner uses its own environment."
         )
-        portable_models = {model["model_id"]: model for model in list_models(root) if model.get("runner")}
-        portable_datasets = {dataset["dataset_id"]: dataset for dataset in list_datasets(root)}
-        if not portable_models or not portable_datasets:
-            st.info("Register a dataset and attach a runner to a model using the catalog CLI.")
+        registered_runner_models = {
+            model["model_id"]: model for model in list_models(root) if model.get("runner")
+        }
+        registered_datasets = {dataset["dataset_id"]: dataset for dataset in list_datasets(root)}
+        if not registered_runner_models or not registered_datasets:
+            st.info("Register a dataset and configure a model runner above.")
         else:
-            portable_model = st.selectbox(
-                "Portable model",
-                list(portable_models),
-                format_func=lambda value: portable_models[value]["name"],
-                key="portable_model",
+            registered_runner_model = st.selectbox(
+                "Registered runner model",
+                list(registered_runner_models),
+                format_func=lambda value: registered_runner_models[value]["name"],
+                key="registered_runner_model",
             )
-            portable_dataset = st.selectbox(
-                "Portable dataset",
-                list(portable_datasets),
-                format_func=lambda value: (f'{portable_datasets[value]["name"]}/{portable_datasets[value]["version"]}'),
-                key="portable_dataset",
+            registered_dataset = st.selectbox(
+                "Registered dataset",
+                list(registered_datasets),
+                format_func=lambda value: (
+                    f'{registered_datasets[value]["name"]}/{registered_datasets[value]["version"]}'
+                ),
+                key="registered_dataset",
             )
-            portable_metric = st.text_input("Portable metric", value="consistency", key="portable_metric")
-            portable_parameters = st.text_area("Portable parameters (JSON)", value="{}", key="portable_parameters")
-            portable_python = st.text_input(
+            runner_metric = st.text_input("Metric", value="consistency", key="runner_metric")
+            runner_parameters = st.text_area("Parameters (JSON)", value="{}", key="runner_parameters")
+            catalog_python = st.text_input(
                 "Catalog Python executable",
                 value=sys.executable,
-                key="portable_python",
+                key="catalog_python",
                 help="This runs the catalog launcher. The model's runner specifies its own Python.",
             )
-            if st.button("Submit portable job", key="portable_submit"):
+            if st.button("Submit registered runner job", key="submit_registered_runner_job"):
                 try:
-                    receipt = jobs.submit_portable(
-                        portable_model,
-                        portable_dataset,
-                        portable_metric,
-                        json.loads(portable_parameters),
+                    receipt = jobs.submit_registered_runner_job(
+                        registered_runner_model,
+                        registered_dataset,
+                        runner_metric,
+                        json.loads(runner_parameters),
                         Path.cwd(),
                         root,
-                        portable_python,
+                        catalog_python,
                     )
                 except (CatalogError, OSError, ValueError, subprocess.SubprocessError) as error:
                     st.error(getattr(error, "stderr", None) or str(error))
@@ -344,7 +431,7 @@ with coverage_tab:
     if not registrations:
         st.info("Register model checkpoints before building a measurement plan.")
     else:
-        metric = st.selectbox("Metric", list(jobs.RUN_INPUTS), key="coverage_metric")
+        metric = st.selectbox("Metric", list(jobs.RUN_SPECS), key="coverage_metric")
         registration_by_name = {model["name"]: model for model in registrations}
         model_names = st.multiselect(
             "Registered models",
@@ -493,7 +580,7 @@ with coverage_tab:
                             plan_errors.append(f"Slurm is unavailable on this host: {error}")
                         for index, configuration in enumerate(chosen, start=1):
                             try:
-                                arguments = jobs.measurement_arguments(configuration, frame, root=root)
+                                arguments = jobs.metric_job_arguments(configuration, frame, root=root)
                                 prior = jobs.submission_record(root, arguments)
                                 if prior is not None:
                                     retry_candidates.append((index, configuration))
@@ -503,7 +590,9 @@ with coverage_tab:
                                         f"Receipt: {jobs.submission_path(root, arguments)}"
                                     )
                                 if node is not None:
-                                    plans.append(shlex.join(jobs.slurm_command(checkout, root, node, arguments)))
+                                    plans.append(
+                                        shlex.join(jobs.metric_job_slurm_command(checkout, root, node, arguments))
+                                    )
                             except (CatalogError, OSError, ValueError) as error:
                                 plan_errors.append(f"Selection {index}: {error}")
                     if plans:
@@ -544,7 +633,7 @@ with coverage_tab:
                         with st.spinner("Validating and submitting Slurm jobs…"):
                             for configuration in chosen:
                                 try:
-                                    receipt = jobs.submit_measurement(configuration, checkout, root, python)
+                                    receipt = jobs.submit_metric_job(configuration, checkout, root, python)
                                     outcomes.append(f"Submitted job {receipt['job_id']} on {receipt['node']}.")
                                 except (OSError, ValueError, subprocess.SubprocessError) as error:
                                     details = getattr(error, "stderr", None) or str(error)
